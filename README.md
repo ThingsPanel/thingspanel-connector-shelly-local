@@ -55,4 +55,4 @@ curl -fsS --get http://127.0.0.1:19001/api/v1/plugin/device/list \
 
 模拟端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。真实平台安装需用官方签名 catalog、实际镜像 ID 与平台签发 runtime 身份和 broker 凭据；候选安装文件含不可发布占位值。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
 
-许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 新增材料没有另行开源许可声明。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；免费策略不等于新许可。
+许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 免费基础第一方代码已获 Apache-2.0 授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。
