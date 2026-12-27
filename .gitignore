@@ -1,0 +1,6 @@
+.DS_Store
+*.test
+coverage.out
+/shelly-local
+/mock-service
+.env

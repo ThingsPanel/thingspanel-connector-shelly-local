@@ -1,0 +1,42 @@
+2026-12-28 CST synthetic tests
+=== RUN   TestLocalMQTTBroker
+--- PASS: TestLocalMQTTBroker (0.03s)
+=== RUN   TestSourceProfilesAndDirection
+=== RUN   TestSourceProfilesAndDirection/gen1relay
+=== RUN   TestSourceProfilesAndDirection/gen1pm
+=== RUN   TestSourceProfilesAndDirection/gen1multi
+=== RUN   TestSourceProfilesAndDirection/gen1em
+=== RUN   TestSourceProfilesAndDirection/switch
+=== RUN   TestSourceProfilesAndDirection/switchbare
+=== RUN   TestSourceProfilesAndDirection/multi
+=== RUN   TestSourceProfilesAndDirection/pm1
+=== RUN   TestSourceProfilesAndDirection/em1
+=== RUN   TestSourceProfilesAndDirection/em
+--- PASS: TestSourceProfilesAndDirection (0.01s)
+    --- PASS: TestSourceProfilesAndDirection/gen1relay (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1pm (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1multi (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1em (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/switch (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/switchbare (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/multi (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/pm1 (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/em1 (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/em (0.00s)
+=== RUN   TestFreeModelAllowlistAndNoPaid
+--- PASS: TestFreeModelAllowlistAndNoPaid (0.03s)
+=== RUN   TestDigestStrictAndFaults
+--- PASS: TestDigestStrictAndFaults (0.00s)
+=== RUN   TestBindingLifecycle
+2026/12/28 03:28:22 WARN upstream poll or mapping unavailable
+--- PASS: TestBindingLifecycle (0.01s)
+=== RUN   TestSDKReadOnlyAndReconcile
+--- PASS: TestSDKReadOnlyAndReconcile (0.00s)
+=== RUN   TestEgressRateCredentialIsolation
+--- PASS: TestEgressRateCredentialIsolation (0.00s)
+PASS
+ok  	github.com/ThingsPanel/thingspanel-connector-shelly-local	0.600s
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/cmd/mock-service	[no test files]
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/internal/fixture	[no test files]
+go test -race ./... PASS; go vet ./... PASS (after removing unused diagnostic); go build ./... PASS
+linux amd64/arm64 cross build PASS (binary only, no image)

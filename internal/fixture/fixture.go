@@ -1,0 +1,171 @@
+// Package fixture contains synthetic examples only, not captured real devices.
+package fixture
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync/atomic"
+)
+
+const Password = "lab-shelly-password"
+const MAC = "aabbccddeeff"
+const Nonce = "fixtureNonce0123"
+
+type Device struct {
+	Mode     string
+	Model    string
+	IDPrefix string
+	Fault    atomic.Int64
+	Requests atomic.Int64
+}
+
+func hash(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
+
+var param = regexp.MustCompile(`([a-z]+)=(?:"([^"]*)"|([^,\s]+))`)
+
+func validDigest(s, realm, path string) bool {
+	if !strings.HasPrefix(s, "Digest ") {
+		return false
+	}
+	f := map[string]string{}
+	for _, m := range param.FindAllStringSubmatch(s, -1) {
+		v := m[2]
+		if v == "" {
+			v = m[3]
+		}
+		f[m[1]] = v
+	}
+	expected := hash(hash("admin:"+realm+":"+Password) + ":" + Nonce + ":00000001:" + f["cnonce"] + ":auth:" + hash("GET:"+path))
+	return f["realm"] == realm && f["username"] == "admin" && f["nonce"] == Nonce && f["uri"] == path && f["nc"] == "00000001" && f["qop"] == "auth" && f["algorithm"] == "SHA-256" && f["cnonce"] != "" && f["response"] == expected
+}
+func (d *Device) identity() (map[string]any, string, bool) {
+	if strings.HasPrefix(d.Mode, "gen1") {
+		model := d.Model
+		if model == "" {
+			model = "SHSW-PM"
+			if d.Mode == "gen1relay" {
+				model = "SHSW-1"
+			} else if d.Mode == "gen1em" {
+				model = "SHEM"
+			} else if d.Mode == "gen1multi" {
+				model = "SHSW-25"
+			}
+		}
+		return map[string]any{"mac": strings.ToUpper(MAC), "type": model, "auth": true}, "", true
+	}
+	prefix := d.IDPrefix
+	if prefix == "" {
+		prefix = map[string]string{"switch": "shellyplus1pm", "switchbare": "shellyplus1", "pm1": "shellypluspmmini", "em1": "shellyproem", "em": "shellypro3em", "multi": "shellypro4pm", "paid": "shellytopac"}[d.Mode]
+	}
+	id := prefix + "-" + MAC
+	return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": "fixture-" + prefix, "gen": 2, "auth_en": true}, id, false
+}
+func meter(p, total float64) map[string]any {
+	return map[string]any{"power": p, "total": total, "is_valid": true}
+}
+func sw(i int, p float64) map[string]any {
+	return map[string]any{"id": i, "output": true, "apower": p, "aenergy": map[string]any{"total": 1000}, "ret_aenergy": map[string]any{"total": 250}, "voltage": 230.0, "current": 1.2}
+}
+func (d *Device) state() map[string]any {
+	o := map[string]any{}
+	switch d.Mode {
+	case "gen1relay":
+		o["relays"] = []any{map[string]any{"ison": false}}
+		o["meters"] = []any{meter(0, 0)}
+	case "gen1pm":
+		o["relays"] = []any{map[string]any{"ison": true}}
+		o["meters"] = []any{meter(0, 60000)}
+	case "gen1multi":
+		o["relays"] = []any{map[string]any{"ison": true}, map[string]any{"ison": false}}
+		o["meters"] = []any{meter(0, 60000), meter(-80, 120000)}
+	case "gen1em":
+		o["relays"] = []any{map[string]any{"ison": false}}
+		o["emeters"] = []any{map[string]any{"power": -80, "total": 1234, "total_returned": 500, "is_valid": true, "voltage": 231}}
+	case "switch":
+		o["switch:0"] = sw(0, 0)
+	case "switchbare":
+		o["switch:0"] = map[string]any{"id": 0, "output": false}
+	case "multi":
+		for i := 0; i < 4; i++ {
+			o[fmt.Sprintf("switch:%d", i)] = sw(i, float64(i))
+		}
+	case "pm1":
+		m := sw(0, -50)
+		delete(m, "output")
+		o["pm1:0"] = m
+	case "em1":
+		o["em1:0"] = map[string]any{"id": 0, "act_power": -320, "voltage": 235.0}
+		o["em1data:0"] = map[string]any{"id": 0, "total_act_energy": 1250, "total_act_ret_energy": 350}
+	case "em":
+		o["em:0"] = map[string]any{"id": 0, "total_act_power": 80, "a_act_power": -120, "b_act_power": 100, "c_act_power": 100}
+		o["emdata:0"] = map[string]any{"id": 0, "a_total_act_energy": 1000, "a_total_act_ret_energy": 2000, "b_total_act_energy": 3000, "b_total_act_ret_energy": 4000, "c_total_act_energy": 5000, "c_total_act_ret_energy": 6000, "total_act": 9000, "total_act_ret": 12000}
+	}
+	return o
+}
+func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	d.Requests.Add(1)
+	if r.Method != http.MethodGet || r.URL.RawQuery != "" {
+		w.WriteHeader(405)
+		return
+	}
+	info, realm, gen1 := d.identity()
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path == "/shelly" {
+		if r.Header.Get("Authorization") != "" {
+			w.WriteHeader(400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(info)
+		return
+	}
+	if gen1 {
+		if r.URL.Path != "/status" {
+			w.WriteHeader(404)
+			return
+		}
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "admin" || p != Password {
+			w.WriteHeader(401)
+			return
+		}
+	} else {
+		if r.URL.Path != "/rpc/Shelly.GetStatus" {
+			w.WriteHeader(404)
+			return
+		}
+		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.Path) {
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, Nonce))
+			w.WriteHeader(401)
+			return
+		}
+	}
+	f := d.Fault.Load()
+	if f == 1 {
+		w.WriteHeader(503)
+		return
+	}
+	if f == 2 {
+		w.Header().Set("Retry-After", "20")
+		w.WriteHeader(429)
+		return
+	}
+	state := d.state()
+	if f == 3 {
+		if m, ok := state["switch:0"].(map[string]any); ok {
+			m["apower"] = nil
+		}
+		if a, ok := state["meters"].([]any); ok {
+			a[0].(map[string]any)["is_valid"] = false
+		}
+	}
+	if f == 4 {
+		state["mac"] = "000000000000"
+		state["sys"] = map[string]any{"mac": "000000000000"}
+	}
+	_ = json.NewEncoder(w).Encode(state)
+}

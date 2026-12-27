@@ -1,0 +1,9 @@
+ThingsPanel Shelly Local Connector (TP-819-v2 P045)
+Inherited service lifecycle and restricted HTTP transport from ThingsPanel HTTP Poll Connector
+(commit 3ec596cec9895751b5aa761e08f36868b3ef9adf, Apache-2.0); adapted from ThingsPanel
+OpenEMS connector ef4e0a32caa404ca984b684bcb3e046549b791e7 with project owner's authorization.
+Copyright 2026 ThingsPanel contributors. Modified for Shelly component discovery and read-only collection.
+New P045 first-party material is not granted a separate open-source license here.
+SDK v1.1.0 rights owner grant in official public PR #1 (b9d144ebf337200717dd606f10512f69ebc5607b,
+open) covers exact prior v1.1.0; see licenses/sdk-LICENSE_SCOPE.md and sdk-APACHE-2.0.txt.
+Third-party dependencies retain their own licenses and notices in licenses/.
