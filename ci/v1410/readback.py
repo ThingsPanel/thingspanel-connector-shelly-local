@@ -34,9 +34,11 @@ def current(info):
     return all(equal_number(fields.get(k),v) for k,v in info['expected'].items())
 
 def history(info):
-    device=info['device_id']; now=int(time.time()*1000)
+    # Pinned v1.4.9 history API multiplies Unix seconds by 1000 before DAL query.
+    # Confirmed by P001 real-platform successful readback.
+    device=info['device_id']; now=int(time.time())
     for key,value in info['expected'].items():
-        rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':device,'key':key,'start_time':now-1800000,'end_time':now+1000})
+        rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':device,'key':key,'start_time':now-600,'end_time':now+2})
         if not isinstance(rows,list) or not any(r.get('device_id')==device and r.get('key')==key and r.get('ts') is not None and equal_number(r.get('value'),value) for r in rows): return False
     return True
 
