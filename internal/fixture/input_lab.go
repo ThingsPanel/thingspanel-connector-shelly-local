@@ -17,6 +17,7 @@ type labInputState struct {
 	mu                                     sync.Mutex
 	startedAt                              int64
 	lastEventAt, lastStatusAt, statusReads atomic.Int64
+	lastReportedCounter, liveStatusReads   atomic.Int64
 	generated, delivered, authCount        int
 	ses                                    map[*websocket.Conn]string
 	last                                   map[string]any
@@ -48,7 +49,7 @@ func (d *Device) handleInputLab(w http.ResponseWriter, r *http.Request) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if r.URL.Path == "/__lab/input-observation" && r.Method == "GET" {
-		_ = json.NewEncoder(w).Encode(map[string]any{"generated": l.generated, "delivered": l.delivered, "auth_count": l.authCount, "sessions": len(l.ses), "status_reads": l.statusReads.Load(), "last_status_ms": l.lastStatusAt.Load(), "counter": d.InputCount.Load(), "writes": d.Writes.Load()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"generated": l.generated, "delivered": l.delivered, "auth_count": l.authCount, "sessions": len(l.ses), "status_reads": l.statusReads.Load(), "last_status_ms": l.lastStatusAt.Load(), "counter": d.InputCount.Load(), "writes": d.Writes.Load(), "reported_counter": l.lastReportedCounter.Load(), "live_status_reads": l.liveStatusReads.Load()})
 		return true
 	}
 	if r.URL.Path != "/__lab/input-press" || r.Method != "POST" {

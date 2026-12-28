@@ -47,9 +47,15 @@ func TestInputLabLoopbackFixtureOnly(t *testing.T) {
 	if p := read(); p["event"] != "S" || p["event_cnt"] != float64(11) {
 		t.Fatal(p)
 	}
+	if d.inputLab.statusReads.Load() != 1 || d.inputLab.lastReportedCounter.Load() != 11 || d.inputLab.liveStatusReads.Load() != 1 {
+		t.Fatal("actual authenticated live response evidence missing")
+	}
 	d.inputLab.lastEventAt.Store(time.Now().Add(-6 * time.Second).UnixMilli())
 	if p := read(); p["event"] != "" || p["event_cnt"] != float64(11) {
 		t.Fatal("expiry did not preserve count", p)
+	}
+	if d.inputLab.statusReads.Load() != 2 || d.inputLab.lastReportedCounter.Load() != 11 || d.inputLab.liveStatusReads.Load() != 1 {
+		t.Fatal("expired code must not count as a live report")
 	}
 	if d.Writes.Load() != 0 {
 		t.Fatal("fixture button injection treated as vendor write")

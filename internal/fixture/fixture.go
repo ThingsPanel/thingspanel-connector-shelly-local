@@ -267,10 +267,6 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	if d.InputLab {
-		d.inputLab.statusReads.Add(1)
-		d.inputLab.lastStatusAt.Store(time.Now().UnixMilli())
-	}
 	state := d.state()
 	if f == 3 {
 		if m, ok := state["switch:0"].(map[string]any); ok {
@@ -284,5 +280,18 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		state["mac"] = "000000000000"
 		state["sys"] = map[string]any{"mac": "000000000000"}
 	}
-	_ = json.NewEncoder(w).Encode(state)
+	if err := json.NewEncoder(w).Encode(state); err == nil && d.InputLab {
+		// Only a completed authenticated status response, never an extra
+		// observer GET or challenge, counts toward these isolated harness gates.
+		if d.Mode == "gen1i3" && f == 0 {
+			row := state["inputs"].([]any)[0].(map[string]any)
+			count := row["event_cnt"].(int64)
+			d.inputLab.lastReportedCounter.Store(count)
+			if row["event"] == "S" {
+				d.inputLab.liveStatusReads.Add(1)
+			}
+		}
+		d.inputLab.lastStatusAt.Store(time.Now().UnixMilli())
+		d.inputLab.statusReads.Add(1)
+	}
 }

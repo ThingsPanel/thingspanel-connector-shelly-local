@@ -32,6 +32,7 @@ for task in tasks:
     d=api('GET','/api/v1/device/detail/'+scoped_device_id(p['device_id']),tenant)
     assert d['id']==p['device_id'] and d['device_number']==p['actual_device_number']
     assert json.loads(d['protocol_config'])==p['protocol'] and p['protocol']['input_events_enabled'] is False
+    assert d['device_config_id']==p['config_id'] and d['service_access_id']==p['access_id']
     fixture[task]=(scoped_tenant_id(d['tenant_id']),scoped_device_id(d['id']))
 assert len({x[0] for x in fixture.values()})==1 and len({x[1] for x in fixture.values()})==4
 # psql uses local disposable host/container secret without exposing it, readonly
@@ -44,13 +45,36 @@ SELECT json_build_object(
 );
 ROLLBACK;
 """
-def stored(task):
+COUNT_SQL="""BEGIN READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT json_build_object(
+ 'business',(SELECT count(*) FROM public.event_datas WHERE tenant_id=:'tenant' AND device_id=:'device'),
+ 'receipts',(SELECT count(*) FROM public.broker_ingress_receipts WHERE tenant_id=:'tenant' AND device_id=:'device' AND stream='event'),
+ 'processed',(SELECT count(*) FROM public.broker_ingress_receipts WHERE tenant_id=:'tenant' AND device_id=:'device' AND stream='event' AND state='processed'),
+ 'pending',(SELECT count(*) FROM public.broker_ingress_receipts WHERE tenant_id=:'tenant' AND device_id=:'device' AND stream='event' AND state='pending'),
+ 'dead',(SELECT count(*) FROM public.broker_ingress_receipts WHERE tenant_id=:'tenant' AND device_id=:'device' AND stream='event' AND state='dead'),
+ 'fenced',(SELECT count(*) FROM public.broker_ingress_receipts WHERE tenant_id=:'tenant' AND device_id=:'device' AND stream='event' AND state='fenced'),
+ 'quarantine',(SELECT count(*) FROM public.broker_ingress_quarantine WHERE tenant_id=:'tenant' AND device_id=:'device' AND (topic LIKE 'devices/event/%' OR topic LIKE 'plugin/shelly-local/devices/event/%'))
+);
+ROLLBACK;
+"""
+def read_scoped(task,sql):
     t,d=fixture[task]
     cmd=['docker','compose','exec','-T','postgres','sh','-ec','PGPASSWORD="$POSTGRES_PASSWORD" exec psql -X -qAt -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 "$@"','psql','-v','tenant='+t,'-v','device='+d]
-    r=subprocess.run(cmd,cwd=ROOT,input=SQL,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12)
+    r=subprocess.run(cmd,cwd=ROOT,input=sql,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12)
     if r.returncode:raise RuntimeError('read-only stored-event query failed')
-    result=json.loads(r.stdout.strip());assert set(result)=={'events','receipts'}
+    return json.loads(r.stdout.strip())
+def stored(task):
+    result=read_scoped(task,SQL);assert set(result)=={'events','receipts'}
     return result
+def diagnose_counts(task):
+    fields=('business','receipts','processed','pending','dead','fenced','quarantine')
+    try:
+        result=read_scoped(task,COUNT_SQL)
+        assert set(result)==set(fields) and all(type(result[k]) is int and 0<=result[k]<=9999 for k in fields)
+        print('DIAG input-counts '+task+' '+' '.join(k+'='+str(result[k]) for k in fields),flush=True)
+    except Exception:
+        print('DIAG input-counts '+task+' unavailable',flush=True)
 def wait(label,fn,seconds=100):
     end=time.monotonic()+seconds
     while time.monotonic()<end:
@@ -86,7 +110,7 @@ def quiet(task,count,seconds=3):
 def observe(task):
     raw=subprocess.check_output(['docker','exec',project+'-simulator','wget','-qO-',f'http://127.0.0.1:{ports[task]}/__lab/input-observation'],stderr=subprocess.DEVNULL,timeout=8)
     r=json.loads(raw)
-    assert set(r)=={'generated','delivered','auth_count','sessions','status_reads','last_status_ms','counter','writes'} and all(type(x) is int for x in r.values())
+    assert set(r)=={'generated','delivered','auth_count','sessions','status_reads','last_status_ms','counter','writes','reported_counter','live_status_reads'} and all(type(x) is int for x in r.values())
     return r
 def press(task,channel=0,replay=False):
     method='S' if task=='gen1i3' else 'single_push'
@@ -105,6 +129,10 @@ def press_gen1_live():
     pressed=press(g);assert pressed['generated']==before['generated']+1
     counter=before['counter']+1
     wait('Gen1 poll after independent press',lambda:observe(g)['status_reads']>before['status_reads'],20)
+    # An independently served authenticated status response must actually carry the
+    # live five-second event code and the new counter, not merely an expired count.
+    wait('Gen1 independently served live code',lambda:(x if (x:=observe(g))['reported_counter']==counter and x['live_status_reads']>before['live_status_reads'] else None),3)
+    print('DIAG input-live-code verified',flush=True)
     # Actual count readback proves the poll reached the fixture, independent of event storage.
     wait('Gen1 fresh counter current',lambda:current(g).get('input_event_count',{}).get('value')==counter,35)
     return counter
@@ -123,6 +151,47 @@ def update(task,enabled):
     p=bound[task];cfg={**p['protocol'],'input_events_enabled':enabled}
     api('PUT','/api/v1/device',tenant,{'id':p['device_id'],'protocol_config':json.dumps(cfg,separators=(',',':'))})
     d=api('GET','/api/v1/device/detail/'+p['device_id'],tenant);assert json.loads(d['protocol_config'])==cfg
+def sdk_flags(task,enabled):
+    # The normal managed runtime bearer stays inside the already installed
+    # disposable connector. Filter in-container; export fixed booleans only.
+    ledger=json.loads(subprocess.check_output(['docker','exec','tp-agent-'+project,'cat','/run/agent/state/state.json.activation'],stderr=subprocess.DEVNULL,timeout=10))
+    cid=ledger['instances']['shelly-local']['container_id']
+    assert re.fullmatch(r'[0-9a-f]{64}',cid)
+    p=bound[task];t,d=fixture[task];cfg=p['protocol']
+    shell="""set -eu
+        test "$THINGSPANEL_BACKEND_URL" = http://backend:9999
+        test "$SERVICE_SYNC_INTERVAL" = 10s
+        token="${TP_PLUGIN_RUNTIME_TOKEN:-}"
+        if [ -z "$token" ] && [ -n "${TP_PLUGIN_RUNTIME_TOKEN_FILE:-}" ]; then token="$(cat "$TP_PLUGIN_RUNTIME_TOKEN_FILE")"; fi
+        test -n "$token"
+        wget -T 12 -qO- --header "Authorization: Bearer $token" --header 'Content-Type: application/json' --post-data '{"service_identifier":"shelly-local"}' http://backend:9999/api/v1/plugin/service/access/list | awk -v label="$2" -v did="$3" -v number="$4" -v tenant="$5" -v cfg="$6" -v access="$7" -v remote="$8" -v discovery="$9" -v expect="${10}" -v expected_origin="${11}" "$1"
+    """
+    script=pathlib.Path(__file__).with_name('input_sdk_filter.awk').read_text()
+    label=task+('-optin' if enabled else '-optout')
+    fields=('sdk_list','one_binding','device_identity','active','credential_present','origin_match','protocol_identity','optin_expected')
+    line='DIAG input-sdk '+label+' '+' '.join(k+'=false' for k in fields)
+    try:
+        args=['docker','exec',cid,'sh','-c',shell,'diagnostic',script,label,d,p['actual_device_number'],t,p['config_id'],p['access_id'],cfg['remote_id'],cfg['device_number'],'true' if enabled else 'false',f'http://172.31.219.240:{ports[task]}']
+        result=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
+        got=result.stdout.decode().strip()
+        if result.returncode==0 and re.fullmatch('DIAG input-sdk '+label+' '+' '.join(k+r'=(?:true|false)' for k in fields),got):line=got
+    except Exception: pass
+    print(line,flush=True)
+    return line.count('=true')==len(fields)
+
+def ready_after_optin(task,key):
+    update(task,True)
+    assert sdk_flags(task,True), 'authenticated actual list entitlement not verified'
+    before=observe(task)['status_reads']
+    # Exact actual running catalog is 10s (verified separately). Give at least
+    # two reconcile intervals and two new independent observed polls; merely
+    # reading a fresh current sample is not proof of new runtime generation.
+    time.sleep(25)
+    wait('post-optin independent two polls',lambda:observe(task)['status_reads']>=before+2,25)
+    assert sdk_flags(task,True), 'post-reconcile actual list entitlement not verified'
+    wall=time.time()
+    wait('post-optin fresh monitor',lambda:fresh(task,key,wall),20)
+    print('DIAG input-post-optin '+task+' waited-two-reconcile-intervals-two-polls',flush=True)
 def model_events(task,token=tenant):
     p=bound[task];out=api('GET','/api/v1/device/model/events',token,query={'device_template_id':p['template_id'],'page':1,'page_size':50})
     return out.get('list',[]) if isinstance(out,dict) else out
@@ -144,6 +213,7 @@ print('PASS button null disabled input and online without false state',flush=Tru
 # Default off: genuine fixture stimuli generate independently, connector has
 # no authorized session, no event history fabricated.
 stage='default-opt-out'
+assert sdk_flags('gen1i3',False) and sdk_flags('plusi4',False)
 i0=observe('gen1i3');b0=observe('plusi4')
 press_gen1_live();press('plusi4')
 assert observe('gen1i3')['generated']==i0['generated']+1 and observe('plusi4')['generated']==b0['generated']+1 and observe('plusi4')['sessions']==0
@@ -152,14 +222,15 @@ print('PASS default opt-out no event persistence',flush=True)
 # Gen1: wait beyond activation, baseline then inject in the valid five-second
 # event lifetime immediately before an independently observed 10s poll.
 stage='gen1-observation'
-g='gen1i3';gwall=time.time();update(g,True)
-wait('Gen1 post-optin fresh monitor',lambda:fresh(g,'input_event_count',gwall),60)
-# Need one full fresh reconcile+poll; no historical event should be replayed.
-time.sleep(21)
+g='gen1i3';ready_after_optin(g,'input_event_count')
 quiet(g,0,2)
 def gen1_press_expected(n):
     counter=press_gen1_live()
-    rows=wait('Gen1 durable event',lambda:verify_count(g,n),65)
+    try:
+        rows=wait('Gen1 durable event',lambda:verify_count(g,n),65)
+    except Exception:
+        diagnose_counts(g)
+        raise
     assert rows[-1]['data']['counter']==counter and rows[-1]['data']['event_code']=='S'
     return counter
 first=gen1_press_expected(1)
@@ -169,15 +240,22 @@ time.sleep(12);quiet(g,2,2)
 print('PASS Gen1 distinct observed repeat events and stored durable receipt',flush=True)
 # Gen2: authenticated stock connector WS after explicit per-asset authorization.
 stage='gen2-observation'
-b='plusi4';wall=time.time();update(b,True)
-wait('Gen2 post-optin fresh monitor',lambda:fresh(b,'input_enabled',wall),60)
+b='plusi4';ready_after_optin(b,'input_enabled')
 session=wait('Gen2 actual fixture authenticated WS',lambda:(o if (o:=observe(b))['sessions']==1 and o['auth_count']>0 else None),70)
 time.sleep(2);quiet(b,0,2)
 p1=press(b);assert p1['generated']==b0['generated']+2 and p1['delivered']==session['delivered']+1
-rows=wait('Gen2 first stored event',lambda:verify_count(b,1),60)
+try:
+    rows=wait('Gen2 first stored event',lambda:verify_count(b,1),60)
+except Exception:
+    diagnose_counts(b)
+    raise
 ts1=rows[0]['data']['source_timestamp']
 p2=press(b);assert p2['generated']==p1['generated']+1
-rows=wait('Gen2 second stored event',lambda:verify_count(b,2),60)
+try:
+    rows=wait('Gen2 second stored event',lambda:verify_count(b,2),60)
+except Exception:
+    diagnose_counts(b)
+    raise
 assert rows[1]['data']['source_timestamp']>ts1
 rep=press(b,replay=True);assert rep['generated']==p2['generated'] and rep['delivered']==p2['delivered']+1
 quiet(b,2,5)

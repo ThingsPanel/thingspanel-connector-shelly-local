@@ -11,7 +11,8 @@
     "CONNECTOR_SERVICE_IDENTIFIER=shelly-local",
     "THINGSPANEL_BACKEND_URL=http://backend:9999",
     "CONNECTOR_INSTANCE_ID=shelly-local-lab-1",
-    "TP_MQTT_BROKER=tcp://mosquitto:1883"
+    "TP_MQTT_BROKER=tcp://mosquitto:1883",
+    "SERVICE_SYNC_INTERVAL=10s"
   ],
   "health": {
     "port": 9001,
