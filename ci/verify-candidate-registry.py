@@ -7,7 +7,9 @@ registry='ghcr.io/'+REPO
 source=os.environ['GITHUB_SHA']
 digest=os.environ['DIGEST']
 tag=os.environ['CANDIDATE_TAG']
-expected_tag=f'{registry}:candidate-1.0.2-{source}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
+version=os.environ.get('CANDIDATE_VERSION','1.0.2')
+assert version in ('1.0.2','1.0.3') and json.loads(pathlib.Path('ci/v1410/catalog-entry.json').read_text())['version']==version
+expected_tag=f'{registry}:candidate-{version}-{source}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
 assert re.fullmatch(r'[0-9a-f]{40}',source) and re.fullmatch(r'sha256:[0-9a-f]{64}',digest) and tag==expected_tag
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==source
 q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
@@ -24,7 +26,7 @@ index=manifest(tag.split(':',1)[1],digest)
 assert manifest(digest,digest)==index
 children=index['manifests']
 assert sorted((r['platform']['os'],r['platform']['architecture']) for r in children)==[('linux','amd64'),('linux','arm64')]
-out={'version':'1.0.2','source':source,'tag':tag,'index_digest':digest,'image':registry+'@'+digest,'verification':'actual registry digest, local pull and file byte verification; not stock platform/hardware/market release','architectures':{}}
+out={'version':version,'source':source,'tag':tag,'index_digest':digest,'image':registry+'@'+digest,'verification':'actual registry digest, local pull and file byte verification; not stock platform/hardware/market release','architectures':{}}
 for arch in ('amd64','arm64'):
     child=next(r['digest'] for r in children if r['platform']['architecture']==arch)
     assert re.fullmatch(r'sha256:[0-9a-f]{64}',child)
