@@ -8,7 +8,7 @@ state=read_private('p045-bound-ids.json')
 assert set(state)=={'gen1pm','gen1em','switch','pm1','em1','em','multi','gen1i3','plusi4','plusi4dc','i4g3'}
 
 def equal_number(v,w):
-    return not isinstance(v,bool) and isinstance(v,(float,int)) and isclose(v,w,rel_tol=0,abs_tol=1e-8)
+    return v is w if isinstance(w,bool) else (not isinstance(v,bool) and isinstance(v,(float,int)) and isclose(v,w,rel_tol=0,abs_tol=1e-8))
 
 def wait_for(label, fn, seconds=180):
     end=time.monotonic()+seconds
@@ -32,7 +32,7 @@ def current(info):
     got=api('GET','/api/v1/telemetry/datas/current/'+device,tenant)
     if not isinstance(got,list): return False
     fields={row.get('key'):row.get('value') for row in got if row.get('device_id')==device and row.get('ts') is not None}
-    return all(equal_number(fields.get(k),v) for k,v in info['expected'].items())
+    return all(equal_number(fields.get(k),v) for k,v in info['expected'].items()) and ('input_state' not in fields if 'input_mode_button' in info['expected'] and info['expected']['input_mode_button'] is True else True)
 
 def history(info):
     # Pinned v1.4.9 history API multiplies Unix seconds by 1000 before DAL query.

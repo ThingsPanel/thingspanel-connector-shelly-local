@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 const Password = "lab-shelly-password"
@@ -17,6 +18,8 @@ const MAC = "aabbccddeeff"
 const Nonce = "fixtureNonce0123"
 
 type Device struct {
+	InputLab bool
+	inputLab labInputState
 	Mode     string
 	Model    string
 	IDPrefix string
@@ -91,13 +94,23 @@ func (d *Device) state() map[string]any {
 	o := map[string]any{}
 	switch d.Mode {
 	case "gen1i3":
+		if d.InputLab {
+			d.inputLab.mu.Lock()
+			defer d.inputLab.mu.Unlock()
+		}
 		code, _ := d.InputCode.Load().(string)
+		if d.InputLab && time.Now().UnixMilli()-d.inputLab.lastEventAt.Load() > 5000 {
+			code = ""
+		}
 		o["mac"] = "AABBCCDDEE01"
 		o["uptime"] = 100
+		if d.InputLab {
+			o["uptime"] = time.Now().Unix() - d.inputLab.startedAt
+		}
 		o["inputs"] = []any{map[string]any{"input": 0, "event": code, "event_cnt": d.InputCount.Load()}, map[string]any{"input": 1, "event": "", "event_cnt": 0}, map[string]any{"input": 0, "event": "", "event_cnt": 0}}
 	case "plusi4", "plusi4dc", "i4g3":
 		info, _, _ := d.identity()
-		o["sys"] = map[string]any{"mac": info["mac"]}
+		o["sys"] = map[string]any{"mac": info["mac"], "unixtime": time.Now().Unix()}
 		for i := 0; i < 4; i++ {
 			var v any = i%2 == 1
 			if i == 0 && (d.ButtonMode.Load() || d.DisabledInput.Load()) {
@@ -144,6 +157,9 @@ func (d *Device) state() map[string]any {
 }
 func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.Requests.Add(1)
+	if d.InputLab && d.handleInputLab(w, r) {
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.WriteHeader(405)
 		return
@@ -250,6 +266,10 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "20")
 		w.WriteHeader(429)
 		return
+	}
+	if d.InputLab {
+		d.inputLab.statusReads.Add(1)
+		d.inputLab.lastStatusAt.Store(time.Now().UnixMilli())
 	}
 	state := d.state()
 	if f == 3 {

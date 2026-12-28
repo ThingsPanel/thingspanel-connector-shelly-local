@@ -18,7 +18,17 @@ func main() {
 	for i, m := range modes {
 		addr := fmt.Sprintf("%s:%d", host, 18081+i)
 		go func() {
-			log.Fatal(http.ListenAndServe(addr, &fixture.Device{Mode: m, ControlLab: os.Getenv("MOCK_CONTROL_LAB") == "1" && (m == "gen1pm" || m == "switch" || m == "multi")}))
+			d := &fixture.Device{Mode: m, ControlLab: os.Getenv("MOCK_CONTROL_LAB") == "1" && (m == "gen1pm" || m == "switch" || m == "multi")}
+			if os.Getenv("MOCK_INPUT_LAB") == "1" && (m == "gen1i3" || m == "plusi4" || m == "plusi4dc" || m == "i4g3") {
+				d.EnableInputLab()
+				if m == "plusi4" || m == "plusi4dc" {
+					d.ButtonMode.Store(true)
+				}
+				if m == "plusi4dc" {
+					d.DisabledInput.Store(true)
+				}
+			}
+			log.Fatal(http.ListenAndServe(addr, d))
 		}()
 	}
 	select {}

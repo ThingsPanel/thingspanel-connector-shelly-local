@@ -25,3 +25,8 @@ i3 本地状态尽力观察使用上述去重/基线。Gen2/3 按 OEM 原生 /rp
 
 ## 本地证据
 实际 loopback HTTP、独立合成 WebSocket challenge/response（新/旧 nonce）和真实 Mosquitto ACL 原生事件 QoS1 发布。覆盖四款型号全部通道，启用/禁用 null 不造值、坏认证、错通道、Gen1 计数去重/间断/恢复/重复、Gen2 实际同类型不同时间两个事件、相同元组重传、错来源/目的/通道/旧时间过滤、真实断连正常冷却后重新认证、撤销后无事件、无物理写入。保持已有 relay 正/反向回读与七 profile 测试。真实 ThingsPanel 1.4.10 平台事件持久化、模板资源中心发布、真机尚未验收，禁止宣称正式支持。
+
+## Stock 1.4.10 事件验收脚本及平台历史缺口（未实际派发）
+原版 CE 1.4.9 源码明确提供 POST/GET /api/v1/device/model/events（CreateDeviceModelGeneralV2、按租户列表）；GET /api/v1/events 是系统 SSE 长连接，并非设备事件历史。GetEventDatasListByPage 在 internal/dal/event_datas.go 有实现，但在该精确源中仅内部 DAL 和测试调用，没有公开租户读取路由。故不能宣称 stock UI/API 可浏览设备事件历史。后端移交：基于现有 DAL 增加明确 device_id + tenant 授权校验的分页历史接口，按 event identify/时间筛选、去重源 ID/实际时间明确区分，前端设备详情事件列表使用此接口并验证跨租户拒绝、重复去重、pagination/时间过滤。不能将系统 SSE 误作持久历史 API 或扩展无授权范围。
+
+隔离 Linux CI 候选新增独立非生产 fixture 内环回按键模拟入口（仅 MOCK_INPUT_LAB=1，非本体控制路由、无外部端口；绝不在真实设备调用）。创建真实物模型事件定义，真实 i3 counter + 5s 活跃码和已认证 Gen2 WS 独立通知，启动默认关闭/启用后的两次真实观察、相同 source 时间元组重传、错误通道、物理输入禁用、跨租户读/改拒绝及正常授权撤销；断言零真实设备写。确认实际 native event_datas 与 broker_ingress_receipts 已处理且源 ID 唯一，并用原生可靠处理器 UUIDv5 公式关联每个业务行和 receipt、payload 参数完全一致。此持久化检查仅在一次性 GitHub CI 的独立容器 PostgreSQL，由主 Agent 明确授权的 BEGIN READ ONLY、固定从真实 API 取得的测试租户/设备 UUID 条件完成，无 DB 写、注册或手工 ACK；只输出固定验收分类，不导出原始事件数据或凭据。既有七 profile 与原生 scoped relay 验收仍为硬门槛。该脚本未实际执行于官方平台前，不能声称平台事件入库验收通过，仍需真机及资源中心模板验收。

@@ -157,7 +157,7 @@ step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BA
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./cmd/mock-service' _ "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 -e MOCK_INPUT_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -196,6 +196,17 @@ if ((control_rc)); then
   exit "$control_rc"
 fi
 note 'PASS actual-native-command-control'
+STAGE=actual-native-input-events
+set +e
+python3 "$CI/input_event_readback.py" > "$BASE/private/input-events.log" 2>&1
+event_rc=$?
+set -e
+grep -E '^PASS (actual tenant event model definitions|button null disabled input and online without false state|default opt-out no event persistence|Gen1 distinct observed repeat events and stored durable receipt|Gen2 distinct device events and duplicate exact tuple suppressed in storage|wrong channel disabled physical input and default opt-out denied|foreign tenant device/model access denied|revoked input authorization no further persisted event|input fixtures zero vendor writes|tenant event history API unavailable source verified read-only persistence only)$' "$BASE/private/input-events.log" >> "$E" || true
+if ((event_rc)); then
+  grep -E '^FAIL_GATE (Gen1 actual fresh poll|Gen1 poll after independent press|Gen1 fresh counter current|Gen1 post-optin fresh monitor|Gen1 durable event|Gen2 post-optin fresh monitor|Gen2 actual fixture authenticated WS|Gen2 first stored event|Gen2 second stored event|revoked WS closed)$' "$BASE/private/input-events.log" >> "$E" || true
+  exit "$event_rc"
+fi
+note 'PASS actual-native-input-events'
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
@@ -205,4 +216,4 @@ grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|
 if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS eleven fixture profiles (seven base + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 input states); physical hardware and formal release NOT tested'
+note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 passive input states/events durable real persistence only); physical hardware and formal release NOT tested'
