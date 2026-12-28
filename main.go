@@ -28,6 +28,7 @@ func main() {
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
 	server := sdk.NewServer(info, h)
+	h.platform = server.Platform()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go h.runTelemetry(ctx)

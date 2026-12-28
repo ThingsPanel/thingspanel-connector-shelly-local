@@ -1,0 +1,102 @@
+=== RUN   TestControlCandidateIndependentReadback
+=== RUN   TestControlCandidateIndependentReadback/SHSW-1
+=== RUN   TestControlCandidateIndependentReadback/SHSW-25
+=== RUN   TestControlCandidateIndependentReadback/SHPLG-S
+=== RUN   TestControlCandidateIndependentReadback/shellyplus1pm
+=== RUN   TestControlCandidateIndependentReadback/shellypro4pm
+=== RUN   TestControlCandidateIndependentReadback/shelly1minig3
+--- PASS: TestControlCandidateIndependentReadback (0.07s)
+    --- PASS: TestControlCandidateIndependentReadback/SHSW-1 (0.01s)
+    --- PASS: TestControlCandidateIndependentReadback/SHSW-25 (0.01s)
+    --- PASS: TestControlCandidateIndependentReadback/SHPLG-S (0.01s)
+    --- PASS: TestControlCandidateIndependentReadback/shellyplus1pm (0.02s)
+    --- PASS: TestControlCandidateIndependentReadback/shellypro4pm (0.01s)
+    --- PASS: TestControlCandidateIndependentReadback/shelly1minig3 (0.01s)
+=== RUN   TestControlCandidateFailureNoReplay
+=== RUN   TestControlCandidateFailureNoReplay/1
+=== RUN   TestControlCandidateFailureNoReplay/2
+=== RUN   TestControlCandidateFailureNoReplay/3
+=== RUN   TestControlCandidateFailureNoReplay/4
+=== RUN   TestControlCandidateFailureNoReplay/5
+=== RUN   TestControlCandidateFailureNoReplay/6
+=== RUN   TestControlCandidateFailureNoReplay/7
+=== RUN   TestControlCandidateFailureNoReplay/8
+=== RUN   TestControlCandidateFailureNoReplay/9
+=== RUN   TestControlCandidateFailureNoReplay/10
+=== RUN   TestControlCandidateFailureNoReplay/11
+--- PASS: TestControlCandidateFailureNoReplay (1.25s)
+    --- PASS: TestControlCandidateFailureNoReplay/1 (0.01s)
+    --- PASS: TestControlCandidateFailureNoReplay/2 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/3 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/4 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/5 (1.21s)
+    --- PASS: TestControlCandidateFailureNoReplay/6 (0.01s)
+    --- PASS: TestControlCandidateFailureNoReplay/7 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/8 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/9 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/10 (0.00s)
+    --- PASS: TestControlCandidateFailureNoReplay/11 (0.01s)
+=== RUN   TestControlCandidateScopeAndOptIn
+=== RUN   TestControlCandidateScopeAndOptIn/SHEMaabbccddeeff/relay:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellypro3emaabbccddeeff/switch:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellyproemaabbccddeeff/switch:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellypluspmminiaabbccddeeff/pm1:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellytopacaabbccddeeff/switch:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellyplus1aabbccddeeff/switch:1
+=== RUN   TestControlCandidateScopeAndOptIn/shellyplus1001122334455/switch:0
+=== RUN   TestControlCandidateScopeAndOptIn/shellyplus1aabbccddeeff/switch:0
+--- PASS: TestControlCandidateScopeAndOptIn (0.01s)
+    --- PASS: TestControlCandidateScopeAndOptIn/SHEMaabbccddeeff/relay:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellypro3emaabbccddeeff/switch:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellyproemaabbccddeeff/switch:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellypluspmminiaabbccddeeff/pm1:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellytopacaabbccddeeff/switch:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellyplus1aabbccddeeff/switch:1 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellyplus1001122334455/switch:0 (0.00s)
+    --- PASS: TestControlCandidateScopeAndOptIn/shellyplus1aabbccddeeff/switch:0 (0.00s)
+=== RUN   TestLocalMQTTBroker
+--- PASS: TestLocalMQTTBroker (0.04s)
+=== RUN   TestStrictSwitchCommand
+--- PASS: TestStrictSwitchCommand (0.00s)
+=== RUN   TestScopedControlMQTTAndFreshAuthorization
+--- PASS: TestScopedControlMQTTAndFreshAuthorization (1.88s)
+=== RUN   TestSourceProfilesAndDirection
+=== RUN   TestSourceProfilesAndDirection/gen1relay
+=== RUN   TestSourceProfilesAndDirection/gen1pm
+=== RUN   TestSourceProfilesAndDirection/gen1multi
+=== RUN   TestSourceProfilesAndDirection/gen1em
+=== RUN   TestSourceProfilesAndDirection/switch
+=== RUN   TestSourceProfilesAndDirection/switchbare
+=== RUN   TestSourceProfilesAndDirection/multi
+=== RUN   TestSourceProfilesAndDirection/pm1
+=== RUN   TestSourceProfilesAndDirection/em1
+=== RUN   TestSourceProfilesAndDirection/em
+--- PASS: TestSourceProfilesAndDirection (0.02s)
+    --- PASS: TestSourceProfilesAndDirection/gen1relay (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1pm (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1multi (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/gen1em (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/switch (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/switchbare (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/multi (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/pm1 (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/em1 (0.00s)
+    --- PASS: TestSourceProfilesAndDirection/em (0.00s)
+=== RUN   TestFreeModelAllowlistAndNoPaid
+--- PASS: TestFreeModelAllowlistAndNoPaid (0.07s)
+=== RUN   TestDigestStrictAndFaults
+--- PASS: TestDigestStrictAndFaults (0.01s)
+=== RUN   TestBindingLifecycle
+2026/12/28 18:05:07 WARN upstream poll or mapping unavailable
+--- PASS: TestBindingLifecycle (0.01s)
+=== RUN   TestSDKReadOnlyAndReconcile
+--- PASS: TestSDKReadOnlyAndReconcile (0.01s)
+=== RUN   TestEgressRateCredentialIsolation
+--- PASS: TestEgressRateCredentialIsolation (0.00s)
+=== RUN   TestStockOperatorCIDRPatternAndRuntimeGuard
+--- PASS: TestStockOperatorCIDRPatternAndRuntimeGuard (0.00s)
+PASS
+ok  	github.com/ThingsPanel/thingspanel-connector-shelly-local	4.768s
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/cmd/mock-service	[no test files]
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/internal/fixture	[no test files]
+go test -race / vet / build PASS

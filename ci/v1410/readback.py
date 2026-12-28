@@ -2,6 +2,7 @@
 """Assert actual product API data, not simulator or direct broker reads."""
 from lab_api import *
 from math import isclose
+import sys
 admin, tenant=init()
 state=read_private('p045-bound-ids.json')
 assert set(state)=={'gen1pm','gen1em','switch','pm1','em1','em','multi'}
@@ -46,14 +47,18 @@ def online(info):
     status=api('GET','/api/v1/device/online/status/'+info['device_id'],tenant)
     return status.get('is_online')==1 and status.get('device_status')==1
 
-for task,info in state.items():
-    wait_for(task+' bound device discovery',lambda:discovered(info,True))
-    wait_for(task+' exact current values through tenant API',lambda:current(info))
-    wait_for(task+' exact history data through tenant API',lambda:history(info))
-    wait_for(task+' online through tenant API',lambda:online(info))
+if "--unbind-only" not in sys.argv:
+    for task,info in state.items():
+        wait_for(task+' bound device discovery',lambda:discovered(info,True))
+        wait_for(task+' exact current values through tenant API',lambda:current(info))
+        wait_for(task+' exact history data through tenant API',lambda:history(info))
+        wait_for(task+' online through tenant API',lambda:online(info))
+if "--baseline-only" in sys.argv:
+    print("PASS all expected baseline current/history/online gates")
+    sys.exit(0)
 # All device IDs here were created by this run in the fresh, isolated test tenant.
 # Official deletion removes the test binding; validate independent discovery reports unbound.
 for task,info in state.items():
     api('DELETE','/api/v1/device/'+info['device_id'],tenant)
     wait_for(task+' unbound device discovery',lambda:discovered(info,False),90)
-print('PASS all expected current/history/online/unbind gates')
+print('PASS all expected unbind gates')

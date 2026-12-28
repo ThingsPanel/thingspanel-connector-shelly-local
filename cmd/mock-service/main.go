@@ -17,7 +17,9 @@ func main() {
 	modes := []string{"gen1pm", "gen1em", "switch", "pm1", "em1", "em", "gen1relay", "multi", "gen1multi", "switchbare"}
 	for i, m := range modes {
 		addr := fmt.Sprintf("%s:%d", host, 18081+i)
-		go func() { log.Fatal(http.ListenAndServe(addr, &fixture.Device{Mode: m})) }()
+		go func() {
+			log.Fatal(http.ListenAndServe(addr, &fixture.Device{Mode: m, ControlLab: os.Getenv("MOCK_CONTROL_LAB") == "1" && (m == "gen1pm" || m == "switch" || m == "multi")}))
+		}()
 	}
 	select {}
 }

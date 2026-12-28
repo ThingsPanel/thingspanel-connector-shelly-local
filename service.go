@@ -35,6 +35,7 @@ type binding struct {
 	generation uint64
 	lastSeq    uint64
 	client     mqtt.Client
+	control    controlBinding
 }
 type handler struct {
 	allowedCIDRs    []*net.IPNet
@@ -46,11 +47,15 @@ type handler struct {
 	reconcile       chan struct{}
 	nextGeneration  uint64
 	publishOverride func(string, string, map[string]any, bool) error
+	platform        *sdk.PlatformClient
+	controlSlots    chan struct{}
+	controlSeen     map[string]time.Time
+	controlBusy     map[string]bool
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
 	allowed, _ := parseAllowCIDRs("127.0.0.0/8,::1/128")
-	return &handler{info: info, allowedCIDRs: allowed, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1)}
+	return &handler{info: info, allowedCIDRs: allowed, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1), controlSlots: make(chan struct{}, 8), controlSeen: make(map[string]time.Time), controlBusy: make(map[string]bool)}
 }
 func value(m map[string]any, key string) string { s, _ := m[key].(string); return strings.TrimSpace(s) }
 func marshal(v any) string                      { b, _ := json.Marshal(v); return string(b) }
@@ -65,7 +70,7 @@ func clone(m map[string]any) map[string]any {
 	return out
 }
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
-	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly 本地组件只读采集", "properties": map[string]any{
+	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly 本地组件监测（可授权开关）", "properties": map[string]any{
 		"base_url":         map[string]any{"type": "string", "title": "设备地址，仅 origin"},
 		"username":         map[string]any{"type": "string", "title": "设备账号（Gen2+ 固定 admin）", "default": "admin"},
 		"password":         map[string]any{"type": "string", "title": "已授权密码（设备未启用认证时留空）", "inputType": "password"},
@@ -76,7 +81,7 @@ func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 }
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if req.FormType == "CFG" {
-		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly MAC + component 绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string"}, "device_number": map[string]any{"type": "string"}}, "required": []string{"remote_id", "device_number"}}}, nil
+		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly MAC + component 绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string"}, "device_number": map[string]any{"type": "string"}, "control_enabled": map[string]any{"type": "boolean", "title": "允许本组件继电器开关（仅已授权开关负载）", "default": false}}, "required": []string{"remote_id", "device_number"}}}, nil
 	}
 	return h.FormConfig(ctx)
 }
@@ -174,7 +179,10 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	}
 	var found []sdk.DiscoveredDevice
 	for _, s := range samples {
-		desc := "Shelly REST read-only"
+		desc := "Shelly REST monitoring-only component"
+		if strings.Contains(s.ID, "/relay:") || strings.Contains(s.ID, "/switch:") {
+			desc = "Shelly REST monitoring; control is supported-model/auth gated and off by default"
+		}
 		if s.Err != nil {
 			desc += "; mapping incomplete"
 		}
@@ -225,8 +233,11 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if old := h.bound[req.DeviceID]; old != nil && old.client != nil {
-		old.client.Disconnect(100)
+	if old := h.bound[req.DeviceID]; old != nil {
+		old.control.clear()
+		if old.client != nil {
+			old.client.Disconnect(100)
+		}
 	}
 	h.nextGeneration++
 	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration}
@@ -248,13 +259,17 @@ func (h *handler) OnConfigUpdate(ctx context.Context, req sdk.ConfigUpdateReques
 func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if old := h.bound[req.DeviceID]; old != nil && old.client != nil {
-		old.client.Disconnect(100)
+	if old := h.bound[req.DeviceID]; old != nil {
+		old.control.clear()
+		if old.client != nil {
+			old.client.Disconnect(100)
+		}
 	}
 	delete(h.bound, req.DeviceID)
 	return nil
 }
 func (h *handler) OnEvent(context.Context, sdk.EventNotification) error {
+	h.disableControl()
 	select {
 	case h.reconcile <- struct{}{}:
 	default:
@@ -276,6 +291,7 @@ func (h *handler) clearBindings() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, b := range h.bound {
+		b.control.clear()
 		if b.client != nil {
 			b.client.Disconnect(100)
 		}
@@ -395,7 +411,7 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			b.client.Disconnect(100)
 			b.client = nil
 		}
-		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("shelly-local-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
+		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("shelly-local-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false).SetCleanSession(true)
 		c := mqtt.NewClient(opts)
 		tok := c.Connect()
 		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
@@ -403,6 +419,10 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			return errors.New("MQTT connect failed")
 		}
 		b.client = c
+		b.control.subscribed = false
+	}
+	if err := h.ensureControlSubscriptionLocked(id, b); err != nil {
+		slog.Warn("control subscription unavailable; monitoring continues")
 	}
 	send := func(topic string, msg []byte) error {
 		t := b.client.Publish(topic, 1, false, msg)

@@ -1,22 +1,30 @@
-# ThingsPanel Shelly 本地组件采集插件
+# ThingsPanel Shelly 本地组件监测与授权开关控制插件（1.0.2 候选）
 
-TP-819-v2 P045 免费只读基线。官方 Connector Kit service-go / SDK v1.1.0。Gen1 通过 `GET /shelly` 和 `GET /status`，Gen2+ 通过 `GET /shelly` 和 `GET /rpc/Shelly.GetStatus`，根据设备 MAC 与组件区分逻辑设备。支持多继电器、PM、EM/EM1 读数与三相电表数据，不进行设备控制或 MQTT 配置。**收费候选 Shelly Top AC 及未识别产品拒绝接入**；不读取或复制 Top AC 专用实现。
+TP-819-v2 P045 免费插件，官方 Connector Kit service-go / SDK v1.1.0。Gen1 通过 `GET /shelly` 和 `GET /status`，Gen2+ 通过 `GET /shelly` 和 `GET /rpc/Shelly.GetStatus`，根据设备 MAC 与组件区分逻辑设备。支持多继电器、PM、EM/EM1 读数与三相电表监测；1.0.2 候选增加已授权且明确支持的继电器/插座开启与关闭。**控制默认关闭，计量专用组件无写入。收费候选 Shelly Top AC 及未识别产品拒绝接入**；不读取或复制 Top AC 专用实现，不修改设备 MQTT 配置。
 
-当前交付：源码、配置、说明、候选安装、离线测试完成；真实官方 v1.4.10、真机、正式发布另验。合成样本只证明接口布局和逻辑，不表示实际型号固件兼容或商用授权。
+当前交付：1.0.2 控制技术候选源码与模拟测试通过；精确源码 `f6f9047e88b85fe69841ba49e3b1a21fb5129bf6` 已经 [官方 ThingsPanel 1.4.10 原版 Linux AMD64 合成设备全链路验收](https://github.com/ThingsPanel/thingspanel-connector-shelly-local/actions/runs/52275722839)（attempt 2）：7 个监测 profile，Gen1 PM 与 Gen2 Switch 各开/关原生命令回执、独立状态读回和新鲜当前/历史值；opt-out、跨租户、撤销授权均无合成写入；解绑通过。**当前资源中心正式版本仍为 1.0.1；1.0.2 新包装、真机、正式签名与发布须分别验证**。合成样本不是实际型号固件兼容、真机控制或商用授权。
 
 ## 使用及网络边界
 
 - 由有权限站点所有者提供已启用本地 HTTP API 的 Shelly 设备地址，只访问配置指定的设备，不扫描 LAN。
 - `base_url` 仅 origin（例如 `http://192.0.2.10`），不要附带路径、查询、设备密码。授权用户名、密码在租户接入点单独填写；Gen1 HTTP Basic；Gen2+ 使用设备固定 admin 与 RFC7616 SHA-256 Digest qop=auth 401 challenge，拒绝 MD5、错误 realm 或认证降级。无认证设备可空密码；不自动猜密码、不修改设备授权设置。认证失败退避至少一分钟。
 - 托管模式 **必须**由运营方设 `SHELLY_ALLOWED_CIDRS` 精确设备地址/授权网段；拒绝 0/0、link-local、multicast、unspecified，DNS 全地址校验并固定连接，禁用代理和重定向，标准 TLS 校验。默认独立 demo 仅 loopback。共享平台需额外租户出口、网段、回调、ACL 隔离；不向任意租户开放通用共享网络访问。
-- HTTP 明文仅在隔离授权本地网使用，优先标准证书 HTTPS。SDK discovery GET voucher 可能含凭据，请仅内网开放、过滤代理请求日志。
+- HTTP 明文仅在受信、隔离且获授权本地网使用，优先带有效证书的 HTTPS；连接器使用 Go 默认 TLS 证书/主机名校验，禁止跳过验证。该候选平台验证仅为隔离 HTTP 合成 Gen1 Basic/Gen2 Digest，不代表实际设备 HTTPS 兼容或真机测试。SDK discovery GET voucher 可能含凭据，请仅内网开放、过滤代理请求日志。
 - `interval_seconds` 10–86400，默认 30 秒；`timeout_seconds` 1–30，默认 8 秒整个采样上限；429/503 Retry-After、错误退避、有界配置/身份缓存。不会写出无授权数据或命令。
 
 ## 设备发现与绑定
 
-选择服务接入 shelly-local，配置后仅当设备识别属于免费产品候选白名单、API 能访问时发现已报告的 relay/switch/电表组件。每个组件独立逻辑设备；同 MAC 不同组件的编号不同。同组件 MAC + component 稳定 hash（密码或 IP 轮换不应改变设备号）；平台设备 ID、MQTT 凭据不与外部编号混用。protocol_config 仅 `remote_id` 与原始 `device_number`，配合 v1.4.10 后端 namespaced binding。动态组件错误、空值、离线不能当作成功采样；未知模式、未支持型号、白名单外身份、错误 ID/MAC fail closed。型号白名单主要依据协议家族，不是实际固件中已验证的完整产品 ID 清单。需要新增实际型号 ID 时先验厂商资料和真机，再明确加入，无通配开放全部产品。
+选择服务接入 shelly-local，配置后仅当设备识别属于免费产品候选白名单、API 能访问时发现已报告的 relay/switch/电表组件。每个组件独立逻辑设备；同 MAC 不同组件的编号不同。同组件 MAC + component 稳定 hash（密码或 IP 轮换不应改变设备号）；平台设备 ID、MQTT 凭据不与外部编号混用。protocol_config 由发现返回 `remote_id` 与原始 `device_number`，配合 v1.4.10 后端 namespaced binding；仅有权的绑定设备配置可明确加 `control_enabled: true`，接入点 voucher 不可全局启用控制。动态组件错误、空值、离线不能当作成功采样；未知模式、未支持型号、白名单外身份、错误 ID/MAC fail closed。型号白名单主要依据协议家族，不是实际固件中已验证的完整产品 ID 清单。需要新增实际型号 ID 时先验厂商资料和真机，再明确加入，无通配开放全部产品。
 
 Gen1 候选 SHSW-1、SHSW-PM、SHSW-25、SHPLG-S、SHPLG-1、SHPLG2-1、SHEM、SHEM-3。Gen2+ 候选 Plus/Pro 1、1PM、2/2PM、3、4PM、1 Mini、1PM Mini、PM Mini、Plug S/M、Pro EM/3EM 对应 API；Gen3 候选相关 1/1PM/2PM/mini/EM/3EM/Plug ID。允许列表在 poll.go `gen2Names`；具体 firmware/model ID 仍待现场核实。Gen1 relay mode（不是 roller）；Gen2 switch/pm1/em1/em（不是 cover 等其他 profile）。
+
+## 控制使用条件（默认关闭）
+
+- 首先完成授权设备发现/绑定、确认监测当前值正常。对已确认开关控制能力且现场授权的单个继电器/插座组件，在该设备的协议配置开启 `control_enabled`，不是接入点全局开关。控制需显式固定设备 IP、已启用的设备认证和运营方明确 CIDR，且设备/负载用途允许远程断接电；没有设备认证或关闭 opt-in 时继续监测。
+- Gen1 控制候选仅 `SHSW-1`、`SHSW-PM`、`SHSW-25`、`SHPLG-S` 的继电器模式；Gen2+ 控制候选为代码 `gen2SwitchChannels` 明列的 Plus/Pro/Plug/Mini switch 通道，包括明确列出的相关 Gen3 Mini/Plug 型号，不开放 Gen4。具体固件/现场兼容需真机核实。PM1/EM1/EM/3EM 计量专用组件只有监测，禁止按电表数据模拟开关；收费 Top AC、卷帘/cover、任意 RPC、全通道、定时、toggle、计数清零、配置变更、充电器专有控制不支持。
+- 在设备物模型增加独立命令 `set_power`，参数 `value` 为 Boolean（true 开、false 关）；真实 ThingsPanel 平台命令按已绑定实际 device_number 的精确 MQTT 主题授权传输。不得通过公共未认证 HTTP command callback、通配设备或在命令里指定上游地址/通道/密码。SDK 可选 HTTP command callback 不实现，保持 HTTP 501。
+- 每条命令执行前重新验证已启用、激活的租户/设备凭据、独立实际编号、MAC、组件和权限；订阅必须收到精确主题的 QoS1 SUBACK 授权。发起明确 on/off 单通道请求，先检查厂商 ACK，再重新确认身份并独立采集状态；仅一致才回 ThingsPanel 成功。超时、故障、异常或不一致不重试写入或返回虚假成功；平台可能显示失败或未知状态，现场核实后再操作。解绑或关闭 opt-in 自动取消后续控制，遥测正常独立轮询。命令回执不替代实际测量。
+- 平台验收依据为 v1.4.10 原版后端实际 API 与合成 Gen1 PM、Gen2 Switch，不是生产设备或所有型号的验证，UI 实际可视化和实际继电器负载条件应由现场复核。
 
 ## 字段与方向
 
@@ -53,6 +61,6 @@ curl -fsS --get http://127.0.0.1:19001/api/v1/plugin/device/list \
  --data-urlencode "page=1" --data-urlencode "page_size=100"
 ```
 
-模拟端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。真实平台安装需用官方签名 catalog、实际镜像 ID 与平台签发 runtime 身份和 broker 凭据；候选安装文件含不可发布占位值。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
+模拟端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。正式平台安装需官方签名 catalog、实际镜像摘要与平台签发 runtime 身份和 broker 凭据；示例安装文件含不可发布占位值，必须换成核验过的镜像及明确运营方 CIDR。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
 
-许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 免费基础第一方代码已获 Apache-2.0 授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。
+许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 原免费监测及新增原创免费受限控制第一方代码、测试、说明已获 Apache-2.0 增量授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。

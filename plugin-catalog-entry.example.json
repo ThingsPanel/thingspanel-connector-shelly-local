@@ -1,8 +1,8 @@
 {
   "id": "shelly-local",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "kind": "service",
-  "description": "Shelly Gen1/Gen2+ local REST channel collection (read-only)",
+  "description": "Shelly local monitoring and explicitly opted-in supported relay/socket control (candidate example)",
   "image_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
   "image_platform": "linux/arm64",
   "entrypoint": "/app",
@@ -11,8 +11,7 @@
     "CONNECTOR_SERVICE_IDENTIFIER=shelly-local",
     "CONNECTOR_INSTANCE_ID=shelly-local-1",
     "THINGSPANEL_BACKEND_URL=http://backend:9999",
-    "TP_MQTT_BROKER=tcp://mosquitto:1883",
-    "SHELLY_ALLOWED_CIDRS=192.0.2.10/32"
+    "TP_MQTT_BROKER=tcp://mosquitto:1883"
   ],
   "health": {
     "port": 9001,
@@ -25,7 +24,7 @@
     "service_plugin": {
       "name": "shelly-local",
       "service_type": 2,
-      "description": "Shelly Gen1/Gen2+ local REST channel collection (read-only)",
+      "description": "Shelly local monitoring and explicitly opted-in supported relay/socket control (candidate example)",
       "config": {
         "sub_topic_prefix": "plugin/shelly-local/",
         "http_address": "{alias}:{http_port}"
@@ -34,5 +33,13 @@
   },
   "identity": {
     "token_env": "TP_PLUGIN_RUNTIME_TOKEN"
+  },
+  "env_user": {
+    "SHELLY_ALLOWED_CIDRS": {
+      "required": true,
+      "secret": false,
+      "description": "Operator-approved exact device/API destination CIDRs, comma separated; /0 forbidden. No shared management or cloud metadata networks. Required explicit value.",
+      "pattern": "[0-9A-Fa-f:.]+/(?:[1-9]|[1-9][0-9]|1[01][0-9]|12[0-8])(?: *, *[0-9A-Fa-f:.]+/(?:[1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))*"
+    }
   }
 }
