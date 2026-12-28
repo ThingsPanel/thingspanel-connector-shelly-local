@@ -65,7 +65,7 @@ def identity(d):
     out['protocol_config']=parse_cfg(x['protocol_config'])
     # No credential copied to state/evidence. Preserve binding credential by hash.
     voucher=x.get('voucher');assert voucher is not None
-    out['voucher_sha256']=hashlib.sha256(json.dumps(voucher,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    out['voucher_sha256']=hashlib.sha256(json.dumps(parse_cfg(voucher),sort_keys=True,separators=(',',':')).encode()).hexdigest()
     return out
 
 def stamp(v):
@@ -91,6 +91,40 @@ def online(d):
 
 def discover(voucher):
     r=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10});hits=[d for d in r.get('list',[]) if parse_cfg(d['protocol_config']).get('remote_id')=='aabbccddeeff/relay:0'];assert len(hits)==1;return hits[0]
+
+def sdk_view_diagnostic(cid, st, label, expect_enabled):
+    """Read normal authenticated SDK list INSIDE the isolated candidate.
+    A strict bounded awk parser emits only fixed Boolean comparisons in-container;
+    neither raw list nor runtime bearer ever leaves the candidate container."""
+    assert label in ('before-optin','after-optin') and re.fullmatch('[0-9a-f]{64}',cid)
+    shell='''set -eu
+        test "$THINGSPANEL_BACKEND_URL" = http://backend:9999
+        token="${TP_PLUGIN_RUNTIME_TOKEN:-}"
+        if [ -z "$token" ] && [ -n "${TP_PLUGIN_RUNTIME_TOKEN_FILE:-}" ]; then token="$(cat "$TP_PLUGIN_RUNTIME_TOKEN_FILE")"; fi
+        test -n "$token"
+        wget -T 12 -qO- --header "Authorization: Bearer $token" --header 'Content-Type: application/json' --post-data '{"service_identifier":"shelly-local"}' http://backend:9999/api/v1/plugin/service/access/list \
+        | awk -v label="$2" -v did="$3" -v number="$4" -v tenant="$5" -v cfg="$6" -v access="$7" -v remote="$8" -v discovery="$9" -v expect="${10}" "$1"
+    '''
+    awk=pathlib.Path(__file__).with_name('sdk_view_filter.awk').read_text()
+    e=st['identity'];old=e['protocol_config']
+    fields=('sdk_list','one_binding','device_identity','active','credential_present','origin_match','protocol_identity','optin_expected')
+    line='DIAG sdk-view '+label+' '+' '.join(k+'=false' for k in fields)
+    try:
+        args=['docker','exec',cid,'sh','-c',shell,'diagnostic',awk,label,e['id'],e['device_number'],e['tenant_id'],e['device_config_id'],e['service_access_id'],old['remote_id'],old['device_number'],'true' if expect_enabled else 'false']
+        result=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
+        # Even unexpected parser output stays private; only matching fixed format is emitted.
+        got=result.stdout.decode().strip();pattern='DIAG sdk-view '+label+' '+' '.join(k+r'=(?:true|false)' for k in fields)
+        if result.returncode==0 and re.fullmatch(pattern,got):line=got
+    except Exception: pass
+    print(line,flush=True)
+    return line.count('=true')==len(fields)
+
+def control_event_diagnostic(cid,label):
+    assert label in ('before-optin','after-optin','failure') and re.fullmatch('[0-9a-f]{64}',cid)
+    r=subprocess.run(['docker','logs',cid],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=30)
+    markers=('control entitlement ready','control scoped subscription granted','control scoped subscription denied','control scoped subscription unavailable','control scoped message received','control scoped binding mismatch','control fresh entitlement rejected','control fresh entitlement verified','control upstream readback confirmed','control upstream readback unconfirmed','control cancelled before acknowledgement','control acknowledgement MQTT publish accepted','control acknowledgement MQTT publish unavailable','MQTT telemetry/status publish failed','binding reconciliation failed','could not apply binding','reconciliation stopped: managed runtime identity rejected')
+    for marker in markers:print('DIAG event-count',label,marker.replace(' ','-').replace(':',''),sum(marker in line for line in r.stdout.splitlines()),flush=True)
+    return r.returncode==0 and 'control scoped subscription granted' in r.stdout
 
 def submit(d,want):
     r=api('POST','/api/v1/command/datas/pub',tenant,{'device_id':d,'identify':'set_power','value':json.dumps({'value':want},separators=(',',':')),'ack_timeout_seconds':30});assert r.get('status')=='accepted' and r.get('message_id');return r['message_id']
@@ -138,6 +172,7 @@ elif sys.argv[1]=='upgrade':
     assert before.get('version')=='1.0.1' and before.get('generation')==st['generation'] and before.get('id')==iid
     assert identity(d)==st['identity'] and service_id()==st['service'];zero();print('PASS existing new catalog alone does not auto-upgrade',flush=True)
     # Explicit normal stock configuration reapply. POST identical config is a no-op.
+    reapply_wall=time.time()
     r=api('PUT','/api/v1/plugin/installs/'+iid+'/config',admin,{'config':st['config']});assert r.get('id')==iid and r.get('version')=='1.0.2'
     r=wait('explicit reapply enabled',lambda:install_view(iid,'1.0.2'),240)
     new_cid=running(NEW);assert r['generation']>st['generation'] and r['config']==st['config'] and new_cid!=st['old_container_id']
@@ -145,19 +180,35 @@ elif sys.argv[1]=='upgrade':
     print('PASS existing explicit same config reapply exact new image same install/service/device/config/credentials',flush=True)
     # Normal stock scope sync, no database edit or manual registration.
     subprocess.run(['python3','tools/scope_sync.py','once','--stack-dir',str(ROOT)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=45)
-    newts=wait('new current',lambda:(v if (v:=current(d,True)) and v>st['baseline_current'] else None));wait('retained old history',lambda:history(d,True,exact_ts=st['baseline_history']));wait('new history',lambda:history(d,True,after=st['baseline_current']));wait('new online',lambda:online(d));assert identity(d)==st['identity'];zero()
+    newts=wait('new current',lambda:(v if (v:=current(d,True)) and v>max(st['baseline_current'],reapply_wall) else None));wait('retained old history',lambda:history(d,True,exact_ts=st['baseline_history']));wait('new history',lambda:history(d,True,after=max(st['baseline_current'],reapply_wall)));wait('new online',lambda:online(d));assert identity(d)==st['identity'];zero()
     print('PASS existing fresh monitor and prior history preserved zero unsolicited writes',flush=True)
+    print('DIAG reapply-actual-agent-generation',r['generation'],flush=True)
+    sdk_view_diagnostic(new_cid,st,'before-optin',False)
+    control_event_diagnostic(new_cid,'before-optin')
     # Only now add control model and explicit per-asset opt-in; no write before this.
     params=json.dumps([{'data_identifier':'value','data_name':'Power','param_type':'Boolean','data_type':'Boolean'}])
     api('POST','/api/v1/device/model/commands',tenant,{'device_template_id':st['template'],'data_name':'Set power','data_identifier':'set_power','params':params,'description':'Synthetic opt-in explicit command'})
+    optin_wall=time.time()
     conf={**st['identity']['protocol_config'],'control_enabled':True};api('PUT','/api/v1/device',tenant,{'id':d,'protocol_config':json.dumps(conf,separators=(',',':'))});assert identity(d)['protocol_config']==conf
     def subscribed():
         # Fixed non-secret runtime diagnostic only, real MQTT SUBACK readiness.
         proc=subprocess.run(['docker','logs',new_cid],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=15)
         return proc.returncode==0 and 'control scoped subscription granted' in proc.stdout
-    wait('explicit opt-in real subscription',subscribed,150);zero()
+    try:
+        wait('explicit opt-in real subscription',subscribed,150)
+    except Exception:
+        sdk_view_diagnostic(new_cid,st,'after-optin',True)
+        control_event_diagnostic(new_cid,'failure')
+        latest=current(d,True);print('DIAG fresh-monitor-after-optin', 'true' if latest is not None and latest>optin_wall else 'false',flush=True)
+        zero()
+        raise
+    assert sdk_view_diagnostic(new_cid,st,'after-optin',True),'fresh managed list not authorized'
+    control_event_diagnostic(new_cid,'after-optin')
+    postopt=wait('fresh monitor after opt-in',lambda:(v if (v:=current(d,True)) and v>optin_wall else None))
+    print('DIAG fresh-monitor-after-optin true',flush=True)
+    zero()
     message=submit(d,False);terminal(d,message,True);assert observe()=={'output':False,'writes':1}
-    wait('fresh off current',lambda:(v if (v:=current(d,False)) and v>newts else None));wait('fresh off history',lambda:history(d,False,after=newts));print('PASS existing fresh authorized native command independent fixture and actual fresh current/history',flush=True)
+    wait('fresh off current',lambda:(v if (v:=current(d,False)) and v>postopt else None));wait('fresh off history',lambda:history(d,False,after=postopt));print('PASS existing fresh authorized native command independent fixture and actual fresh current/history',flush=True)
     conf['control_enabled']=False;api('PUT','/api/v1/device',tenant,{'id':d,'protocol_config':json.dumps(conf,separators=(',',':'))});assert identity(d)['protocol_config']==conf
     try:denied=submit(d,True)
     except RuntimeError as exc:assert 'HTTP ' in str(exc) or 'returned code ' in str(exc)
