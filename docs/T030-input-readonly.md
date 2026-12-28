@@ -1,6 +1,6 @@
-# TP-819-v2 T030 Shelly input-state & passive event candidate (not released)
+# TP-819-v2 T030 Shelly input-state & passive event (historical candidate record; released in 1.0.3)
 
-T030 免费、复用现有 shelly-local 仓及 PR #1；已发布 P045 v1.0.2 继电器/插座控制和原采集不受本增量改动。支持精确 i3 SHIX3-1 三通道；Plus i4 SNSN-0024X、Plus i4 DC SNSN-0D24X、i4 Gen3 S3SN-0024X 四通道。i4 DC Gen3 虽出现在厂商通用 Input 文档，但精确型号/设备 ID 前缀未核实，HOLD，不猜测接入。输入设备无自身继电器，不调用任何控制、Input.Trigger、SetConfig、factory reset、云 API 或自动修改 MQTT/Webhook 配置。
+T030 免费、复用现有 shelly-local 仓及 PR #1；正式 P045 1.0.3 已批准，签名默认目录 [原版平台验收](https://github.com/ThingsPanel/thingspanel-installer/actions/runs/52336128481) 通过。以下保留原候选的技术范围及历史记录；1.0.4 温度增量继续保留并复验这些输入事件能力。已发布 P045 v1.0.2 继电器/插座控制和原采集不受本增量改动。支持精确 i3 SHIX3-1 三通道；Plus i4 SNSN-0024X、Plus i4 DC SNSN-0D24X、i4 Gen3 S3SN-0024X 四通道。i4 DC Gen3 虽出现在厂商通用 Input 文档，但精确型号/设备 ID 前缀未核实，HOLD，不猜测接入。输入设备无自身继电器，不调用任何控制、Input.Trigger、SetConfig、factory reset、云 API 或自动修改 MQTT/Webhook 配置。
 
 ## 输入状态及事件范围
 - i3：逻辑状态 0/1，同时读取设备自身 uint16 event_cnt（字段存在且有效才报告 input_event_count），支持 S/L/SS/SSS/SL/LS 当前 event 码的尽力观察；正常轮询 ≥10s，厂家事件码仅存 5s，因此无法保证每次按键都收到。初次、重连、上游采集失败后恢复、计数回退/重启先基线；相同计数不重复；相同事件类别不同递增计数是不同观察。跳号仅在有效当前码仍存在时报告最后一条并标示 unobserved_before，绝不根据 last_sequence、缺失码或变化的输入状态重构漏掉的事件。缺失/过期事件码仍可读计数但不造事件。需要设备已启用认证、合法账号、实际 status MAC 和 uptime，未经验证仅普通状态监测。实时 Gen1 上游 MQTT（设备所有者预配独立可信 broker 与精确主题 ACL）是另一条待实际验收的增强路线，本候选不声称 i3 无损实时事件。

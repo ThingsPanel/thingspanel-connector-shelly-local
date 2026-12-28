@@ -1,8 +1,8 @@
-# ThingsPanel Shelly 本地组件监测、授权开关控制与输入事件（1.0.3 正式基线 + T220 私有扩展候选）
+# ThingsPanel Shelly 本地组件监测、授权开关控制、输入事件与外置温度（1.0.4 未发布候选）
 
 TP-819-v2 P045 免费插件，官方 Connector Kit service-go / SDK v1.1.0。Gen1 通过 `GET /shelly` 和 `GET /status`，Gen2+ 通过 `GET /shelly` 和 `GET /rpc/Shelly.GetStatus`，根据设备 MAC 与组件区分逻辑设备。支持多继电器、PM、EM/EM1 读数与三相电表监测；正式 1.0.2 已支持明确授权的继电器/插座开启与关闭。正式 1.0.3 在不改变既有控制范围的前提下增加四款确切 i3/i4 型号的输入监测及显式授权被动事件。**控制默认关闭，计量专用组件无写入。收费候选 Shelly Top AC 及未识别产品拒绝接入**；不读取或复制 Top AC 专用实现，不修改设备 MQTT 配置。
 
-当前正式资源中心版本为 1.0.3，签名默认目录 v108/catalog 1.6.4；[原版 ThingsPanel 1.4.10 Linux AMD64 默认目录验收](https://github.com/ThingsPanel/thingspanel-installer/actions/runs/52336128481) 全部 11 类监测、4 条原生开关命令及独立状态回读、被动输入事件持久化/去重/授权/撤销、零输入写入通过。该正式版本仍不含 T220。此工作树仅新增未发布 T220 温度外置探头候选；本地合成测试不代表原版平台或真机验收。**stock 1.4.10 没有租户设备历史事件查询 API/UI；不声称可浏览历史事件。**
+当前正式资源中心版本为 1.0.3，签名默认目录 v108/catalog 1.6.4；[原版 ThingsPanel 1.4.10 Linux AMD64 默认目录验收](https://github.com/ThingsPanel/thingspanel-installer/actions/runs/52336128481) 全部 11 类监测、4 条原生开关命令及独立状态回读、被动输入事件持久化/去重/授权/撤销、零输入写入通过。该正式版本仍不含 T220。1.0.4 候选只增加 T220 免费外置探头温度，原监测/控制/输入事件范围保持不变。[独立原版 ThingsPanel 1.4.10 Linux AMD64 源码候选验收](https://github.com/ThingsPanel/thingspanel-connector-shelly-local/actions/runs/52346922834) 通过三款确切宿主的 18 个独立合成绑定、6 有效温度当前/历史/在线与 12 无效温度无遥测、真实错误鉴权、跨租户拒绝、解绑、零上游写入尝试，以及原 11 类监测、4 原生控制命令、T030 事件完整回归。该次使用本地临时源码镜像和测试签名目录（1.0.3 版本标记），不是确切 1.0.4 发布镜像、正式签名目录或真机验收。**stock 1.4.10 没有租户设备历史事件查询 API/UI；不声称可浏览历史事件。**
 
 ## 使用及网络边界
 
@@ -25,9 +25,9 @@ Gen1 候选 SHSW-1、SHSW-PM、SHSW-25、SHPLG-S、SHPLG-1、SHPLG2-1、SHEM、S
 - 只在物主明确授权的单个设备绑定 `protocol_config.input_events_enabled=true` 后处理被动事件，默认不发事件。Gen2/3 在已认证设备上通过被动 RPC WebSocket 观察真实通知；固定来源/通道/类型/时间、去重、限流、断连/撤销失效，不主动触发设备。设备报告不等于可证明的物理按键，网络或源设备可能漏报。
 - [T030 详细配置、事件模型字段、验收证据和平台历史查询缺口](docs/T030-input-readonly.md)。新模板正式交付仅资源中心，不另建模板仓库。
 
-## T220 外置温度（私有扩展候选，不在正式 1.0.3 内）
+## T220 外置温度（1.0.4 候选，不在正式 1.0.3 内）
 
-独立接入点明确启用 `temperature_addon: true`，按已配置授权 Digest 身份及 MAC 验证，支持已核实的 Plus 1 SNSW-001X16EU、Plus 1PM SNSW-001P16EU、Plus 2PM SNSW-002P16EU，Gen2 EU；每个 `temperature:100–199` 是 MAC+逻辑组件槽位，而非物理探头序号。只采真实 `temperature_c`/`temperature_f`，保留正负零、空值和错误不产生读数、单位须一致；85°C 与 DS18B20 复位歧义保守抑制（包括真实 85°C）。不控制探头或宿主，不允许混合 `control_enabled` 或 `input_events_enabled`；不配置厂商 webhook、阈值、偏移、配对或扫描。OEM另有温度 webhook 通知，本候选不声称支持。宿主原有独立受权开关和输入事件模式不变。详见 [T220 范围与候选验收](docs/T220-temperature-addon.md)。
+独立接入点明确启用 `temperature_addon: true`，按已配置授权 Digest 身份及 MAC 验证，支持已核实的 Plus 1 SNSW-001X16EU、Plus 1PM SNSW-001P16EU、Plus 2PM SNSW-002P16EU，Gen2 EU；每个 `temperature:100–199` 是 MAC+逻辑组件槽位，而非物理探头序号。只采真实 `temperature_c`/`temperature_f`，保留正负零、空值和错误不产生读数、单位须一致；85°C 与 DS18B20 复位歧义保守抑制（包括真实 85°C）。不控制探头或宿主，不允许混合 `control_enabled` 或 `input_events_enabled`；不配置厂商 webhook、阈值、偏移、配对或扫描。OEM另有温度 webhook 通知，本候选不声称支持。宿主原有独立受权开关和输入事件模式不变。三款探头的错误控制命令实际原生平台接受队列后均以 `failed/device_ack_timeout` 终态结束，已独立核对零上游写入尝试，不宣称平台立即权限拒绝。详见 [T220 范围与候选验收](docs/T220-temperature-addon.md)。
 
 ## 控制使用条件（默认关闭）
 
@@ -74,4 +74,4 @@ curl -fsS --get http://127.0.0.1:19001/api/v1/plugin/device/list \
 
 模拟端口 18091 i3、18092 Plus i4、18093 Plus i4 DC、18094 i4 Gen3、18095 私有 T220 温度合成候选；原端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。正式平台安装需官方签名 catalog、实际镜像摘要与平台签发 runtime 身份和 broker 凭据；示例安装文件含不可发布占位值，必须换成核验过的镜像及明确运营方 CIDR。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
 
-许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 原免费监测、免费受限控制和 T030 免费输入/被动事件第一方代码、测试、说明已获 Apache-2.0 增量授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。
+许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 原免费监测、免费受限控制和 T030 免费输入/被动事件及 T220 免费温度遥测第一方代码、测试、说明已获 Apache-2.0 增量授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。
