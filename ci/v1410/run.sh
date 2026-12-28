@@ -43,7 +43,7 @@ PYDIAG
   exit "$rc"
 }
 trap finish EXIT
-note "P045 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
+note "P045 existing-install local reapply acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic relay only"
 note "source $(git rev-parse HEAD)"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
@@ -101,108 +101,60 @@ with op.open(p+'/automation-core/v1/health',timeout=15) as r: h=json.load(r)
 assert h['status']=='ok' and h['database']=='ok'
 PY
 note 'PASS actual platform Web/native APIs, scheduler, notification authentication, backend API v1.4.9'
-# Validate the exact official AMD64 Agent binary against the signed release catalog, not a patched candidate.
-mkdir -m 700 "$BASE/private/trust" "$BASE/private/catalog"
-STAGE=official-agent-verification
-python3 - <<'PY' > "$BASE/private/trust-material.log" 2>&1
-import pathlib,sys
-sys.path.insert(0,str(pathlib.Path('config/native').resolve()))
-import update
-p=pathlib.Path('../private/trust/official.pem').resolve(); p.write_bytes(update.PLUGIN_TRUST_PEM)
-PY
-OFFICIAL_CATALOG="$PWD/plugins/connectors/catalog-linux-amd64.json"
-step official-signed-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/official.pem" --catalog "$OFFICIAL_CATALOG"
-STAGE=official-catalog-pin
-python3 - "$OFFICIAL_CATALOG" <<'PY' > "$BASE/private/catalog-pin.log" 2>&1
-import json,sys
-c=json.load(open(sys.argv[1])); assert c['release_tag']=='plugin-connectors-v1.0.2' and c['target_platform']=='linux/amd64'
-assert c['agent_sha256']=='baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656'
-PY
-step official-agent-download curl --proto '=https' --tlsv1.2 -fLsS --retry 3 --max-time 180 'https://github.com/ThingsPanel/thingspanel-installer/releases/download/plugin-connectors-v1.0.2/tp-agent-linux-amd64' -o "$BASE/private/tp-agent-linux-amd64"
-STAGE=official-agent-checksum
-printf '%s  %s\n' 'baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656' "$BASE/private/tp-agent-linux-amd64" | sha256sum -c --status
-chmod 700 "$BASE/private/tp-agent-linux-amd64"
-note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656 (release plugin-connectors-v1.0.2; architecture-specific binary, no embedded VCS revision)'
-# Test either locally built exact checked-out candidate or an already pushed immutable
-# AMD64 candidate ref verified by the separate packaging run. No image/market publication.
-if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" ]]; then
-  [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-shelly-local@sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
-  step pull-exact-control-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
-  STAGE=image-policy
-  IMAGE=$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')
-  [[ "$IMAGE" == "$TP819_CANDIDATE_CONFIG" ]]
-  note "PASS immutable published control candidate $TP819_CANDIDATE_REF exact config $IMAGE (test-only)"
-else
-  step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p045:local" "$REPO"
-  STAGE=image-policy
-  IMAGE=$(docker image inspect "$TP819_PROJECT-p045:local" --format '{{.Id}}')
-fi
-[[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
-python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
-import json,subprocess,sys
-x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert c['User']=='65534:65534' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
-PY
-note "PASS tested image $IMAGE linux/amd64 UID:GID 65534:65534; no labels/volumes/onbuild"
-# Signed operator catalog with a unique key for this disposable runner only.
-step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
-step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
-python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
-import json,sys
-p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]; json.dump(p,open(sys.argv[2],'w'))
-PY
-step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
-step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
-# Simulator has no exposed port; P045 egress allowlist is this one /32 fixture.
+# Existing current official signed v1.0.1 first, no candidate GHCR pull yet.
+OLD_IMAGE='sha256:a0dd21d872dca3ff633227e9574eddec862bb1e3f69666dea0529016e5e10ca6'
+NEW_REF='ghcr.io/thingspanel/thingspanel-connector-shelly-local@sha256:a95b9ff9bfcc353bd734140dc3965975473a06ed79b2728d65a0f7e9f8bbc253'
+NEW_IMAGE='sha256:b836aae94f2d3f17b1f35ec6aca115bb3ddb73d927fd2b12d8712cd89eb17d5d'
+step exact-clean-official-old-image python3 "$CI/official_old_bundle.py" clean
+note 'PASS official v104 target image initially absent'
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./cmd/mock-service' _ "$REPO" "$BASE/private/simulator"
-# Container runs nonroot, so make only binary readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
 step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
-step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
-STAGE=actual-install
-# Capture only fixed, non-secret install fields even on a failing activation.
+step start-official-v104-agent python3 "$CI/official_old_bundle.py" activate pages "$BASE/private"
+note 'PASS actual official default Pages v104 catalog/Agent, original trust and on-demand 1.0.1 target absent before install'
+step exact-archive-official-old python3 "$CI/official_old_bundle.py" archive
+note 'PASS actual public official v104 1.0.1 AMD64 archive SHA256 bd113626bb15000b544175bc1ff15cc576b2734dba1b329dd00ca34e5fff3c8e size 6717440'
+step old-install-monitor python3 "$CI/existing_upgrade.py" old
+note "PASS actual official 1.0.1 enabled exact image $OLD_IMAGE and one existing bound relay"
+step refresh-old-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+STAGE=old-monitor-history
 set +e
-python3 "$CI/lab_install_p045.py" > "$BASE/private/install.log" 2>&1
-install_rc=$?
+python3 "$CI/existing_upgrade.py" baseline > "$BASE/private/baseline.log" 2>&1
+baseline_rc=$?
 set -e
-python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
-python3 "$CI/activation_evidence.py" >> "$E"
-if ((install_rc)); then exit "$install_rc"; fi
-note 'PASS official API install state enabled; not merely a health probe'
-step running-stock-image-policy python3 "$CI/verify_running_policy.py" "$IMAGE"
-note 'PASS actual Agent activated exact tested candidate image, UID/GID, read-only rootfs, caps, explicit CIDR'
-step actual-tenant-discovery-bind python3 "$CI/p045_bind.py"
-step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
-STAGE=actual-readback-baseline
+grep -E '^PASS existing (old image and same service ID|old binding/current/history/online with zero writes)$' "$BASE/private/baseline.log" >> "$E" || true
+if ((baseline_rc)); then exit "$baseline_rc"; fi
+# Candidate content is exact already-published immutable image; local isolated
+# signed operator catalog is NOT official public catalog publication. Use the
+# same supported Agent host CLI and same state directory, no backend/DB changes.
+step pull-exact-v102 docker pull --platform linux/amd64 "$NEW_REF"
+[[ "$(docker image inspect "$NEW_REF" --format '{{.Id}}')" == "$NEW_IMAGE" ]]
+note "PASS immutable exact 1.0.2 candidate $NEW_REF config $NEW_IMAGE; not public signed release"
+mkdir -m700 "$BASE/private/local-trust" "$BASE/private/local-catalog"
+step local-operator-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/local-trust/test-key.pem"
+step local-operator-public-root openssl pkey -in "$BASE/private/local-trust/test-key.pem" -pubout -out "$BASE/private/local-trust/test-root.pem"
+python3 "$CI/existing_upgrade.py" candidate-entry "$BASE/private/local-catalog-entry.json"
+step local-operator-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/local-trust/test-key.pem" --out "$BASE/private/local-catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/local-catalog-entry.json"
+step local-operator-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/local-trust/test-root.pem" --catalog "$BASE/private/local-catalog/plugin-catalog.json"
+# Official v104 active bundle already verified; get exact official Agent binary from release install.
+python3 - <<'PYUP'
+import pathlib,sys,hashlib,shutil,os
+sys.path.insert(0,str(pathlib.Path('config/native').resolve()))
+import update
+root=pathlib.Path.cwd();b=update.active_plugin_directory(root);assert b is not None
+src=b/'bin/tp-agent';assert hashlib.sha256(src.read_bytes()).hexdigest()=='baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656'
+out=pathlib.Path('../private/tp-agent-linux-amd64').resolve();shutil.copyfile(src,out);out.chmod(0o700)
+PYUP
+step restart-agent-with-local-candidate python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/local-catalog/plugin-catalog.json" --trust-root "$BASE/private/local-trust/test-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
+note 'PASS same unmodified stock Agent with explicit disposable local operator trust/catalog; NOT a public signed release'
+STAGE=existing-reapply-control
 set +e
-python3 "$CI/readback.py" --baseline-only > "$BASE/private/readback.log" 2>&1
-readback_rc=$?
+python3 "$CI/existing_upgrade.py" upgrade > "$BASE/private/upgrade.log" 2>&1
+upgrade_rc=$?
 set -e
-# Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
-if ((readback_rc)); then exit "$readback_rc"; fi
-note 'PASS actual-readback-baseline'
-STAGE=actual-native-command-control
-set +e
-python3 "$CI/control_readback.py" > "$BASE/private/control.log" 2>&1
-control_rc=$?
-set -e
-# Exact fixed evidence lines only, not command payloads, tokens, or private API logs.
-grep -E '^PASS (gen1pm|switch) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed|fenced|unknown)( reason=(device_ack_timeout|dispatch_authorization_rejected|expired_before_dispatch|route_changed|config_changed|ancestry_changed|broker_publication_unknown|other))?)?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
-if ((control_rc)); then
-  grep -E '^DIAG (gen1pm|switch|multi) synthetic writes=[0-9]{1,5} output=(on|off)$' "$BASE/private/control.log" >> "$E" || true
-  # Only predefined fixed markers and counts, never raw container logs or identifying fields.
-  python3 "$CI/control_evidence.py" >> "$E" 2>/dev/null || true
-  exit "$control_rc"
+grep -E '^PASS existing (new catalog alone does not auto-upgrade|explicit same config reapply exact new image same install/service/device/config/credentials|fresh monitor and prior history preserved zero unsolicited writes|fresh authorized native command independent fixture and actual fresh current/history|revoked per-device command denied no extra writes|old binding unbound and local plugin uninstall complete)$' "$BASE/private/upgrade.log" >> "$E" || true
+if ((upgrade_rc)); then
+ grep -E '^FAIL_GATE (install 1\.0\.2 failed [a-z_]+ [a-z_]+|command terminal status (accepted|device_reported_success|device_reported_failure|failed|expired|fenced|unknown)|candidate catalog 1\.0\.2|explicit reapply enabled|new current|retained old history|new history|new online|explicit opt-in real subscription|native command receipt|fresh off current|fresh off history|existing device unbind|local plugin uninstall)$' "$BASE/private/upgrade.log" >> "$E" || true
+ exit "$upgrade_rc"
 fi
-note 'PASS actual-native-command-control'
-STAGE=actual-readback-unbind
-set +e
-python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
-unbind_rc=$?
-set -e
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
-if ((unbind_rc)); then exit "$unbind_rc"; fi
-note 'PASS actual-readback-unbind'
-note 'PASS seven fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control); physical hardware and formal release NOT tested'
+note 'PASS existing-install upgrade via explicit supported local reapply from actual signed v104 old image to exact 1.0.2 candidate; synthetic only, NOT public signed upgrade or automatic upgrade'
