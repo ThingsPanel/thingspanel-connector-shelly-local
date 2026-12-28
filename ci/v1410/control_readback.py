@@ -12,7 +12,8 @@ admin,tenant=init()
 state=read_private('p045-bound-ids.json')
 ports={'gen1pm':18081,'switch':18083,'multi':18088}
 accepted={'device_reported_success'}
-negative={'device_reported_failure','expired','failed'}
+negative={'device_reported_failure','expired','failed','fenced'}
+all_terminal=accepted|negative|{'unknown'}
 
 # Independent observation on the isolated synthetic container only. This is
 # read-only test instrumentation, not a fake command acknowledgement.
@@ -66,7 +67,7 @@ def submit(task,want,token=tenant):
     info=state[task]
     assert type(want) is bool
     # Official CE v1.4.9 manual device command API; value must be a JSON string.
-    r=api('POST','/api/v1/command/datas/pub',token,{'device_id':info['device_id'],'identify':'set_power','value':json.dumps({'value':want},separators=(',',':')),'ack_timeout_seconds':15})
+    r=api('POST','/api/v1/command/datas/pub',token,{'device_id':info['device_id'],'identify':'set_power','value':json.dumps({'value':want},separators=(',',':')),'ack_timeout_seconds':30})
     assert r.get('status')=='accepted' and re.fullmatch(r'[A-Za-z0-9-]{16,128}',r.get('message_id',''))
     return r['message_id']
 
@@ -75,9 +76,21 @@ def terminal(task,message,expect):
         r=api('GET','/api/v1/command/datas/status/'+message,tenant)
         assert r.get('message_id')==message and r.get('device_id')==state[task]['device_id'],'receipt identity mismatch'
         status=r.get('status')
-        if status in accepted|negative:
+        if status in all_terminal:
             if status not in expect:
-                print(f'FAIL_GATE {task} terminal command result {status}',flush=True)
+                err=r.get('error_message','');known={
+                    'device acknowledgement timed out':'device_ack_timeout',
+                    'caller or command configuration no longer authorized':'dispatch_authorization_rejected',
+                    'expired before dispatch':'expired_before_dispatch',
+                    'route changed before dispatch':'route_changed',
+                    'command configuration changed before dispatch':'config_changed',
+                    'device ancestry changed before dispatch':'ancestry_changed',
+                    'broker publication outcome unknown':'broker_publication_unknown',
+                }
+                category=known.get(err,'other')
+                o=observer(task)
+                print(f'FAIL_GATE {task} terminal command result {status} reason={category}',flush=True)
+                print(f'DIAG {task} synthetic writes={o["writes"]} output={"on" if o["output"] else "off"}',flush=True)
                 raise AssertionError('unexpected terminal command result')
             return status
         return None

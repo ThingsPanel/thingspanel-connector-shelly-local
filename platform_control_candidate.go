@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -75,6 +76,7 @@ func (h *handler) applyControlEntitlement(id string, dev, cfg map[string]any, to
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	b.control = controlBinding{number: number, tenant: tenant, ctx: ctx, cancel: cancel}
+	slog.Info("control entitlement ready")
 }
 func (h *handler) ensureControlSubscriptionLocked(id string, b *binding) error {
 	if h.platform == nil || h.info.ServiceIdentifier != "shelly-local" || b.control.ctx == nil || b.control.subscribed || b.client == nil || !b.client.IsConnected() {
@@ -83,7 +85,8 @@ func (h *handler) ensureControlSubscriptionLocked(id string, b *binding) error {
 	number := b.control.number
 	gen := b.generation
 	client := b.client
-	t := b.client.Subscribe(controlPrefix+number+"/+", 1, func(c mqtt.Client, m mqtt.Message) {
+	filter := controlPrefix + number + "/+"
+	t := b.client.Subscribe(filter, 1, func(c mqtt.Client, m mqtt.Message) {
 		// No arbitrary subscription, retained control, backlog queue, or real work in MQTT callback.
 		if c != client || m.Retained() || len(m.Payload()) > 4096 {
 			return
@@ -97,6 +100,7 @@ func (h *handler) ensureControlSubscriptionLocked(id string, b *binding) error {
 		if !controlTopicID.MatchString(messageID) {
 			return
 		}
+		slog.Info("control scoped message received")
 		payload := append([]byte(nil), m.Payload()...)
 		select {
 		case h.controlSlots <- struct{}{}:
@@ -108,11 +112,27 @@ func (h *handler) ensureControlSubscriptionLocked(id string, b *binding) error {
 		}
 	})
 	if !t.WaitTimeout(3*time.Second) || t.Error() != nil {
+		slog.Warn("control scoped subscription unavailable")
 		return errors.New("scoped command subscription failed")
 	}
+	// An MQTT SUBACK may be successful at the packet level even when its
+	// individual filter was denied (0x80). Do not consider the subscription
+	// active until the broker explicitly grants the exact QoS1 filter.
+	// On denial, keep subscribed=false and retry at a later telemetry cycle.
+	token, ok := t.(*mqtt.SubscribeToken)
+	if !ok || !controlSubscriptionGranted(filter, token.Result()) {
+		slog.Warn("control scoped subscription denied")
+		return errors.New("scoped command subscription not granted")
+	}
 	b.control.subscribed = true
+	slog.Info("control scoped subscription granted")
 	return nil
 }
+func controlSubscriptionGranted(filter string, result map[string]byte) bool {
+	qos, ok := result[filter]
+	return ok && len(result) == 1 && qos == 1
+}
+
 func parseSwitchCommand(payload []byte) (bool, error) {
 	// Streaming token decoder enforces no duplicate fields or unknown operations/keys.
 	d := json.NewDecoder(strings.NewReader(string(payload)))
@@ -206,6 +226,7 @@ func (h *handler) handleMQTTControl(id string, gen uint64, client mqtt.Client, n
 	b := h.bound[id]
 	if b == nil || b.generation != gen || b.client != client || b.control.ctx == nil || b.control.number != number || !b.control.subscribed {
 		h.mu.Unlock()
+		slog.Warn("control scoped binding mismatch")
 		return
 	}
 	// Dedup all IDs before any downstream action, including failures; bounded, fail closed.
@@ -239,8 +260,10 @@ func (h *handler) handleMQTTControl(id string, gen uint64, client mqtt.Client, n
 	defer cancel()
 	raw, e := h.platform.ServiceAccessList(ctx)
 	if e != nil || !freshControlRow(raw, id, number, tenant, token, cfg) || ctx.Err() != nil {
+		slog.Warn("control fresh entitlement rejected")
 		return
 	}
+	slog.Info("control fresh entitlement verified")
 	want, e := parseSwitchCommand(payload)
 	result := 1
 	if e == nil {
@@ -251,18 +274,27 @@ func (h *handler) handleMQTTControl(id string, gen uint64, client mqtt.Client, n
 			st.mu.Unlock()
 			if e == nil {
 				result = 0
+				slog.Info("control upstream readback confirmed")
+			} else {
+				slog.Warn("control upstream readback unconfirmed")
 			}
+		} else {
+			slog.Warn("control poll busy or unavailable")
 		}
+	} else {
+		slog.Warn("control unsupported command payload")
 	}
 	// Result 0 only after verified upstream ACK and fresh independent downstream readback.
 	// Never publish command parameters as telemetry. Polling observes measured state normally.
 	if ctx.Err() != nil {
+		slog.Warn("control cancelled before acknowledgement")
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b = h.bound[id]
 	if b == nil || b.generation != gen || b.client != client || b.control.ctx != parent || !client.IsConnected() {
+		slog.Warn("control binding changed before acknowledgement")
 		return
 	}
 	body := []byte(`{"result":1,"errcode":"control_unconfirmed"}`)
@@ -270,5 +302,9 @@ func (h *handler) handleMQTTControl(id string, gen uint64, client mqtt.Client, n
 		body = []byte(`{"result":0}`)
 	}
 	t := client.Publish("devices/command/response/"+messageID, 1, false, body)
-	_ = t.WaitTimeout(2 * time.Second)
+	if t.WaitTimeout(2*time.Second) && t.Error() == nil {
+		slog.Info("control acknowledgement MQTT publish accepted")
+	} else {
+		slog.Warn("control acknowledgement MQTT publish unavailable")
+	}
 }

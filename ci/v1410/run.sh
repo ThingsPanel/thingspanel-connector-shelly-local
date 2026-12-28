@@ -178,8 +178,13 @@ python3 "$CI/control_readback.py" > "$BASE/private/control.log" 2>&1
 control_rc=$?
 set -e
 # Exact fixed evidence lines only, not command payloads, tokens, or private API logs.
-grep -E '^PASS (gen1pm|switch) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed))?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
-if ((control_rc)); then exit "$control_rc"; fi
+grep -E '^PASS (gen1pm|switch) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed|fenced|unknown)( reason=(device_ack_timeout|dispatch_authorization_rejected|expired_before_dispatch|route_changed|config_changed|ancestry_changed|broker_publication_unknown|other))?)?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
+if ((control_rc)); then
+  grep -E '^DIAG (gen1pm|switch|multi) synthetic writes=[0-9]{1,5} output=(on|off)$' "$BASE/private/control.log" >> "$E" || true
+  # Only predefined fixed markers and counts, never raw container logs or identifying fields.
+  python3 "$CI/control_evidence.py" >> "$E" 2>/dev/null || true
+  exit "$control_rc"
+fi
 note 'PASS actual-native-command-control'
 STAGE=actual-readback-unbind
 set +e

@@ -251,3 +251,15 @@ func TestScopedControlMQTTAndFreshAuthorization(t *testing.T) {
 		t.Fatal("deleted device accepted")
 	}
 }
+
+func TestControlSubscriptionGranted(t *testing.T) {
+	f := controlPrefix + "actual-a/+"
+	for _, r := range []map[string]byte{nil, {}, {f: 0x80}, {f: 0}, {f: 1, "other": 1}, {"other": 1}} {
+		if controlSubscriptionGranted(f, r) {
+			t.Fatal("ungranted exact filter accepted")
+		}
+	}
+	if !controlSubscriptionGranted(f, map[string]byte{f: 1}) {
+		t.Fatal("exact QoS1 denied")
+	}
+}
