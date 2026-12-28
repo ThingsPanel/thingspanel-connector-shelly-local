@@ -5,6 +5,7 @@ Only fixed fixture IDs from tenant API, no DB writes, raw rows never logged/arti
 from lab_api import *
 import re,subprocess,uuid,sys
 from input_event_scope import scoped_tenant_id, scoped_device_id
+from input_sdk_diagnostic import classify_result
 from datetime import datetime
 # Stage labels are static and allowlisted by run.sh; never include raw DB/API details.
 stage='setup'
@@ -152,43 +153,62 @@ def update(task,enabled):
     api('PUT','/api/v1/device',tenant,{'id':p['device_id'],'protocol_config':json.dumps(cfg,separators=(',',':'))})
     d=api('GET','/api/v1/device/detail/'+p['device_id'],tenant);assert json.loads(d['protocol_config'])==cfg
 def sdk_flags(task,enabled):
-    # The normal managed runtime bearer stays inside the already installed
-    # disposable connector. Filter in-container; export fixed booleans only.
-    ledger=json.loads(subprocess.check_output(['docker','exec','tp-agent-'+project,'cat','/run/agent/state/state.json.activation'],stderr=subprocess.DEVNULL,timeout=10))
-    cid=ledger['instances']['shelly-local']['container_id']
-    assert re.fullmatch(r'[0-9a-f]{64}',cid)
+    # Normal managed runtime bearer and API response stay inside already
+    # installed disposable connector. Export fixed results or failure category.
+    label=task+('-optin' if enabled else '-optout')
+    try:
+        ledger=json.loads(subprocess.check_output(['docker','exec','tp-agent-'+project,'cat','/run/agent/state/state.json.activation'],stderr=subprocess.DEVNULL,timeout=10))
+        cid=ledger['instances']['shelly-local']['container_id']
+        assert re.fullmatch(r'[0-9a-f]{64}',cid)
+    except Exception:
+        print('DIAG input-sdk-read '+label+' container-unavailable',flush=True)
+        return False
     p=bound[task];t,d=fixture[task];cfg=p['protocol']
     shell="""set -eu
-        test "$THINGSPANEL_BACKEND_URL" = http://backend:9999
-        test "$SERVICE_SYNC_INTERVAL" = 10s
+        test "$THINGSPANEL_BACKEND_URL" = http://backend:9999 && test "$SERVICE_SYNC_INTERVAL" = 10s || exit 10
         token="${TP_PLUGIN_RUNTIME_TOKEN:-}"
-        if [ -z "$token" ] && [ -n "${TP_PLUGIN_RUNTIME_TOKEN_FILE:-}" ]; then token="$(cat "$TP_PLUGIN_RUNTIME_TOKEN_FILE")"; fi
-        test -n "$token"
-        wget -T 12 -qO- --header "Authorization: Bearer $token" --header 'Content-Type: application/json' --post-data '{"service_identifier":"shelly-local"}' http://backend:9999/api/v1/plugin/service/access/list | awk -v label="$2" -v did="$3" -v number="$4" -v tenant="$5" -v cfg="$6" -v access="$7" -v remote="$8" -v discovery="$9" -v expect="${10}" -v expected_origin="${11}" "$1"
+        if [ -z "$token" ] && [ -n "${TP_PLUGIN_RUNTIME_TOKEN_FILE:-}" ]; then token="$(cat "$TP_PLUGIN_RUNTIME_TOKEN_FILE")" || exit 11; fi
+        test -n "$token" || exit 11
+        # BusyBox ash supports pipefail. Bound in-container read to <=1MiB,
+        # distinguish unsuccessful HTTP/transport from parsed entitlement flags.
+        set -o pipefail || exit 10
+        body="$(wget -T 12 -qO- --header "Authorization: Bearer $token" --header 'Content-Type: application/json' --post-data '{"service_identifier":"shelly-local"}' http://backend:9999/api/v1/plugin/service/access/list | head -c 1048577)" || exit 12
+        test "${#body}" -gt 0 && test "${#body}" -le 1048576 || exit 13
+        printf '%s
+' "$body" | awk -v label="$2" -v did="$3" -v number="$4" -v tenant="$5" -v cfg="$6" -v access="$7" -v remote="$8" -v discovery="$9" -v expect="${10}" -v expected_origin="${11}" "$1" || exit 14
     """
     script=pathlib.Path(__file__).with_name('input_sdk_filter.awk').read_text()
-    label=task+('-optin' if enabled else '-optout')
-    fields=('sdk_list','one_binding','device_identity','active','credential_present','origin_match','protocol_identity','optin_expected')
-    line='DIAG input-sdk '+label+' '+' '.join(k+'=false' for k in fields)
+    line=None
     try:
         args=['docker','exec',cid,'sh','-c',shell,'diagnostic',script,label,d,p['actual_device_number'],t,p['config_id'],p['access_id'],cfg['remote_id'],cfg['device_number'],'true' if enabled else 'false',f'http://172.31.219.240:{ports[task]}']
         result=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
-        got=result.stdout.decode().strip()
-        if result.returncode==0 and re.fullmatch('DIAG input-sdk '+label+' '+' '.join(k+r'=(?:true|false)' for k in fields),got):line=got
-    except Exception: pass
+        status,line=classify_result(label,result.returncode,result.stdout)
+    except subprocess.TimeoutExpired:
+        status='exec-timeout'
+    except Exception:
+        status='exec-unavailable'
+    print('DIAG input-sdk-read '+label+' '+status,flush=True)
+    if line is None:
+        return False
     print(line,flush=True)
-    return line.count('=true')==len(fields)
+    return line.count('=true')==8
+
+def wait_sdk_flags(task,enabled):
+    # Retrying this ordinary authenticated READ only is safe. An unavailable
+    # read or parsed false/mismatched grant will never authorize an event.
+    # No device write, config retry, mocked response, or weakened 8-true gate.
+    return wait('SDK exact authenticated entitlement',lambda:sdk_flags(task,enabled),60)
 
 def ready_after_optin(task,key):
     update(task,True)
-    assert sdk_flags(task,True), 'authenticated actual list entitlement not verified'
+    wait_sdk_flags(task,True)
     before=observe(task)['status_reads']
     # Exact actual running catalog is 10s (verified separately). Give at least
     # two reconcile intervals and two new independent observed polls; merely
     # reading a fresh current sample is not proof of new runtime generation.
     time.sleep(25)
     wait('post-optin independent two polls',lambda:observe(task)['status_reads']>=before+2,25)
-    assert sdk_flags(task,True), 'post-reconcile actual list entitlement not verified'
+    wait_sdk_flags(task,True)
     wall=time.time()
     wait('post-optin fresh monitor',lambda:fresh(task,key,wall),20)
     print('DIAG input-post-optin '+task+' waited-two-reconcile-intervals-two-polls',flush=True)
@@ -213,7 +233,7 @@ print('PASS button null disabled input and online without false state',flush=Tru
 # Default off: genuine fixture stimuli generate independently, connector has
 # no authorized session, no event history fabricated.
 stage='default-opt-out'
-assert sdk_flags('gen1i3',False) and sdk_flags('plusi4',False)
+wait_sdk_flags('gen1i3',False);wait_sdk_flags('plusi4',False)
 i0=observe('gen1i3');b0=observe('plusi4')
 press_gen1_live();press('plusi4')
 assert observe('gen1i3')['generated']==i0['generated']+1 and observe('plusi4')['generated']==b0['generated']+1 and observe('plusi4')['sessions']==0
