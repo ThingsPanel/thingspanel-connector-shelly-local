@@ -22,7 +22,7 @@ func TestT030InputProfiles(t *testing.T) {
 				t.Fatal(rows, e)
 			}
 			for i, row := range rows {
-				if row.Err != nil || len(row.Values) != 1 || row.Values["input_state"] != float64(i%2) {
+				if row.Err != nil || row.Values["input_state"] != float64(i%2) {
 					t.Fatal(row)
 				}
 				if !remotePattern.MatchString(row.ID) || row.ID[:12] != r.mac {

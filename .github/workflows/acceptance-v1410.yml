@@ -1,4 +1,4 @@
-name: P045-T030 candidate isolated ThingsPanel v1.4.10 acceptance
+name: P045 isolated ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
     inputs:
@@ -45,7 +45,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P045-T030-v1410-${{ github.run_id }}-${{ github.run_attempt }}
+          name: P045-v1410-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14

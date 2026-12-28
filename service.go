@@ -36,6 +36,7 @@ type binding struct {
 	lastSeq    uint64
 	client     mqtt.Client
 	control    controlBinding
+	input      inputEventState
 }
 type handler struct {
 	allowedCIDRs    []*net.IPNet
@@ -51,11 +52,13 @@ type handler struct {
 	controlSlots    chan struct{}
 	controlSeen     map[string]time.Time
 	controlBusy     map[string]bool
+	inputSessions   map[string]*inputSession
+	inputNext       map[string]time.Time
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
 	allowed, _ := parseAllowCIDRs("127.0.0.0/8,::1/128")
-	return &handler{info: info, allowedCIDRs: allowed, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1), controlSlots: make(chan struct{}, 8), controlSeen: make(map[string]time.Time), controlBusy: make(map[string]bool)}
+	return &handler{info: info, allowedCIDRs: allowed, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1), controlSlots: make(chan struct{}, 8), controlSeen: make(map[string]time.Time), controlBusy: make(map[string]bool), inputSessions: map[string]*inputSession{}, inputNext: map[string]time.Time{}}
 }
 func value(m map[string]any, key string) string { s, _ := m[key].(string); return strings.TrimSpace(s) }
 func marshal(v any) string                      { b, _ := json.Marshal(v); return string(b) }
@@ -81,7 +84,7 @@ func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 }
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if req.FormType == "CFG" {
-		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly MAC + component 绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string"}, "device_number": map[string]any{"type": "string"}, "control_enabled": map[string]any{"type": "boolean", "title": "允许本组件继电器开关（仅已授权开关负载）", "default": false}}, "required": []string{"remote_id", "device_number"}}}, nil
+		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly MAC + component 绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string"}, "device_number": map[string]any{"type": "string"}, "control_enabled": map[string]any{"type": "boolean", "title": "允许本组件继电器开关（仅已授权开关负载）", "default": false}, "input_events_enabled": map[string]any{"type": "boolean", "title": "允许接收本输入通道实际按钮事件（被动观察）", "default": false}}, "required": []string{"remote_id", "device_number"}}}, nil
 	}
 	return h.FormConfig(ctx)
 }
@@ -216,7 +219,7 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	}
 	return sdk.DeviceListResponse{Total: len(found), List: found[start:end]}, nil
 }
-func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error {
+func (h *handler) OnDeviceAdd(ctx context.Context, req sdk.DeviceAddRequest) error {
 	c, err := parseConfig(req.DeviceConfig)
 	if err != nil {
 		return err
@@ -231,10 +234,32 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	if strings.ContainsAny(req.DeviceID, "/# +\x00\r\n") {
 		return errors.New("invalid platform device ID")
 	}
+	if strings.Contains(remote, "/input:") {
+		st, err := h.stateFor(c)
+		if err != nil {
+			return err
+		}
+		samples, _, err := st.samplesDue(ctx, c)
+		if err != nil {
+			return errors.New("input binding identity unavailable")
+		}
+		found := false
+		for _, s := range samples {
+			if s.ID == remote {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return errors.New("input channel not discovered on exact supported model")
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if old := h.bound[req.DeviceID]; old != nil {
 		old.control.clear()
+		old.input.clear()
+		h.cancelInputOriginLocked(old.config.Endpoint)
 		if old.client != nil {
 			old.client.Disconnect(100)
 		}
@@ -261,6 +286,8 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 	defer h.mu.Unlock()
 	if old := h.bound[req.DeviceID]; old != nil {
 		old.control.clear()
+		old.input.clear()
+		h.cancelInputOriginLocked(old.config.Endpoint)
 		if old.client != nil {
 			old.client.Disconnect(100)
 		}
@@ -270,6 +297,7 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 }
 func (h *handler) OnEvent(context.Context, sdk.EventNotification) error {
 	h.disableControl()
+	h.disableInputEvents()
 	select {
 	case h.reconcile <- struct{}{}:
 	default:
@@ -292,6 +320,8 @@ func (h *handler) clearBindings() {
 	defer h.mu.Unlock()
 	for id, b := range h.bound {
 		b.control.clear()
+		b.input.clear()
+		h.cancelInputOriginLocked(b.config.Endpoint)
 		if b.client != nil {
 			b.client.Disconnect(100)
 		}
@@ -390,14 +420,28 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		if b != nil && b.generation == entry.generation && b.lastSeq != seq {
 			// Mark each attempt once. On later requests the next poll retries a failed MQTT session.
 			b.lastSeq = seq
+			wasConnected := b.client != nil && b.client.IsConnected()
+			if !wasConnected || !online {
+				b.input.resetBaseline()
+				b.input.ready = nil
+			}
 			if err := h.publishLocked(entry.id, b, payload, online); err != nil {
+				b.input.resetBaseline()
+				b.input.ready = nil
 				slog.Warn("MQTT telemetry/status publish failed")
 			} else if !online {
 				slog.Warn("upstream poll or mapping unavailable")
+			} else if s.Input != nil && s.Input.Gen == 1 {
+				h.publishGen1InputLocked(entry.id, b, s)
+			} else if s.Input != nil && s.Input.Gen > 1 {
+				h.refreshWSInputLocked(ctx, b, s)
 			}
 		}
 		h.mu.Unlock()
 	}
+	h.mu.Lock()
+	h.stopIdleInputSessionLocked(j.cfg.Endpoint)
+	h.mu.Unlock()
 }
 func (h *handler) publishLocked(id string, b *binding, payload map[string]any, online bool) error {
 	if h.publishOverride != nil {

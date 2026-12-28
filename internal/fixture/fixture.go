@@ -23,9 +23,13 @@ type Device struct {
 	Fault    atomic.Int64
 	Requests atomic.Int64
 	// Explicitly enabled only in the disposable CI synthetic device.
-	ControlLab bool
-	OutputOff  atomic.Bool
-	Writes     atomic.Int64
+	ControlLab    bool
+	OutputOff     atomic.Bool
+	Writes        atomic.Int64
+	InputCount    atomic.Int64
+	InputCode     atomic.Value
+	ButtonMode    atomic.Bool
+	DisabledInput atomic.Bool
 }
 
 func hash(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
@@ -87,10 +91,19 @@ func (d *Device) state() map[string]any {
 	o := map[string]any{}
 	switch d.Mode {
 	case "gen1i3":
-		o["inputs"] = []any{map[string]any{"input": 0}, map[string]any{"input": 1}, map[string]any{"input": 0}}
+		code, _ := d.InputCode.Load().(string)
+		o["mac"] = "AABBCCDDEE01"
+		o["uptime"] = 100
+		o["inputs"] = []any{map[string]any{"input": 0, "event": code, "event_cnt": d.InputCount.Load()}, map[string]any{"input": 1, "event": "", "event_cnt": 0}, map[string]any{"input": 0, "event": "", "event_cnt": 0}}
 	case "plusi4", "plusi4dc", "i4g3":
+		info, _, _ := d.identity()
+		o["sys"] = map[string]any{"mac": info["mac"]}
 		for i := 0; i < 4; i++ {
-			o[fmt.Sprintf("input:%d", i)] = map[string]any{"id": i, "state": i%2 == 1}
+			var v any = i%2 == 1
+			if i == 0 && (d.ButtonMode.Load() || d.DisabledInput.Load()) {
+				v = nil
+			}
+			o[fmt.Sprintf("input:%d", i)] = map[string]any{"id": i, "state": v}
 		}
 	case "gen1relay":
 		o["relays"] = []any{map[string]any{"ison": false}}
@@ -181,7 +194,8 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.URL.RawQuery != "" {
+	isInputConfig := (d.Mode == "plusi4" || d.Mode == "plusi4dc" || d.Mode == "i4g3") && r.URL.Path == "/rpc/Input.GetConfig" && regexp.MustCompile(`^id=[0-3]$`).MatchString(r.URL.RawQuery)
+	if r.URL.RawQuery != "" && !isInputConfig {
 		w.WriteHeader(405)
 		return
 	}
@@ -204,15 +218,28 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if r.URL.Path != "/rpc/Shelly.GetStatus" {
+		if r.URL.Path != "/rpc/Shelly.GetStatus" && !isInputConfig {
 			w.WriteHeader(404)
 			return
 		}
-		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.Path) {
+		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.RequestURI()) {
 			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, Nonce))
 			w.WriteHeader(401)
 			return
 		}
+	}
+	if isInputConfig {
+		i := int(r.URL.RawQuery[3] - '0')
+		mode := "switch"
+		enabled := true
+		if i == 0 && d.ButtonMode.Load() {
+			mode = "button"
+		}
+		if i == 0 && d.DisabledInput.Load() {
+			enabled = false
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": i, "type": mode, "enable": enabled})
+		return
 	}
 	f := d.Fault.Load()
 	if f == 1 {

@@ -29,6 +29,7 @@ type sample struct {
 	Values   map[string]any
 	Observed time.Time
 	Err      error
+	Input    *inputObservation
 }
 type pollError struct {
 	reason     string
@@ -116,7 +117,7 @@ func deviceNumber(_ pollConfig, id string) string {
 }
 
 var macPattern = regexp.MustCompile("^[0-9a-f]{12}$")
-var remotePattern = regexp.MustCompile("^[0-9a-f]{12}/(relay|emeter|switch|pm1|em1|em|input):([0-9]|[1-5][0-9]|6[0-3])$")
+var remotePattern = regexp.MustCompile("^[0-9a-f]{12}/((relay|emeter|switch|pm1|em1|em):([0-9]|[1-5][0-9]|6[0-3])|input:[0-3])$")
 var componentPattern = regexp.MustCompile("^(switch|pm1|em1|em):([0-9]|[1-5][0-9]|6[0-3])$")
 var digestToken = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(?:"([^"\\\r\n]*)"|([^,\s"]+))\s*(?:,\s*|$)`)
 var digestSafe = regexp.MustCompile(`^[A-Za-z0-9_./+=:-]{1,512}$`)
@@ -169,8 +170,10 @@ func digestHeader(challenge, realm, uri, password string) (string, error) {
 	return header, nil
 }
 
+var inputConfigPath = regexp.MustCompile(`^/rpc/Input\.GetConfig\?id=[0-3]$`)
+
 func fetchJSON(ctx context.Context, c pollConfig, client *http.Client, path string, gen int, realm string, now time.Time) (map[string]any, error) {
-	if path != "/shelly" && path != "/status" && path != "/rpc/Shelly.GetStatus" {
+	if path != "/shelly" && path != "/status" && path != "/rpc/Shelly.GetStatus" && !(gen > 1 && inputConfigPath.MatchString(path)) {
 		return nil, errors.New("read-only endpoint not allowed")
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, c.Endpoint+path, nil)
@@ -186,7 +189,7 @@ func fetchJSON(ctx context.Context, c pollConfig, client *http.Client, path stri
 	if e != nil {
 		return nil, errors.New("HTTP network/TLS/timeout")
 	}
-	if resp.StatusCode == 401 && gen > 1 && path == "/rpc/Shelly.GetStatus" && c.Password != "" && c.Username == "admin" {
+	if resp.StatusCode == 401 && gen > 1 && (path == "/rpc/Shelly.GetStatus" || inputConfigPath.MatchString(path)) && c.Password != "" && c.Username == "admin" {
 		hdr, err := digestHeader(resp.Header.Get("WWW-Authenticate"), realm, path, c.Password)
 		resp.Body.Close()
 		if err != nil {
@@ -489,6 +492,30 @@ func poll(ctx context.Context, c pollConfig, client *http.Client, now time.Time)
 	var out []sample
 	if gen == 1 {
 		out = gen1Samples(mac, model, stat, now)
+		if model == "SHIX3-1" {
+			for k := range out {
+				if out[k].Input != nil {
+					out[k].Input.Authenticated = info["auth"] == true && c.Password != "" && statusMAC != nil
+				}
+			}
+		}
+	} else if isT030InputModel(gen, model, strings.TrimSuffix(id, "-"+mac)) {
+		configs := map[int]map[string]any{}
+		for i := 0; i < 4; i++ {
+			cf, err := fetchJSON(ctx, c, client, fmt.Sprintf("/rpc/Input.GetConfig?id=%d", i), gen, id, now)
+			if err != nil {
+				return nil, err
+			}
+			configs[i] = cf
+		}
+		out = gen2ConfiguredInputSamples(mac, model, stat, configs, now)
+		for k := range out {
+			if out[k].Input != nil {
+				out[k].Input.Gen = gen
+				out[k].Input.DeviceID = id
+				out[k].Input.Authenticated = info["auth_en"] == true && c.Password != "" && c.Username == "admin" && statusMAC != nil
+			}
+		}
 	} else {
 		out = gen2Samples(mac, model, id, stat, now)
 	}

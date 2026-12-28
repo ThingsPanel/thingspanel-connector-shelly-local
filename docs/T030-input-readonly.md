@@ -1,4 +1,27 @@
-# T030 Shelly i3/i4 input-only candidate
-Free existing Shelly Local extension in scoped branch; not part of P045 released image. Official manufacturer references https://shelly-api-docs.shelly.cloud/gen1/ (i3 /status inputs), https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Input/ (state bool or null), https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen2/ShellyPlusI4/, product model https://www.shelly.com/products/shelly-plus-i4/ (SNSN-0024X), https://us.shelly.com/products/shelly-plus-i4-dc (SNSN-0D24X), https://us.shelly.com/products/shelly-i4-gen3 (S3SN-0024X), and https://github.com/ShellyUSA/Hubitat-Drivers/blob/master/shelly-product-catalog.md (SHIX3-1). Fixed evcc 458a0261dd771587cf944ce4dc2971eade9f9942 source templates hems/fnn-shelly-i3 and hems/fnn-shelly-i4. MIT reference only, no source control or power estimation copied.
-Read-only status only: existing authenticated HTTP /shelly identity and /status or /rpc/Shelly.GetStatus; exact verified model, MAC and prefix pairs. No settings, input action, trigger or relay control, no feed-in/dim/power inference, no changing electrical wiring. For input components input:0..2 (i3) or input:0..3 (i4), logical child telemetry input_state numeric 0/1 preserves physically reported raw input only. Gen1 source 0/1 strict; Gen2/3 boolean true/false strict; null (stateless button or disabled), missing, invalid or ID mismatch fail closed. Operator must configure switches on used i4 inputs via authorized normal workflow; code never changes settings. Firmware/physical state and input mapping require operator confirmation. i4 DC Gen3 exact model/prefix not verified from official identity documentation, excluded until confirmed; no claim that variant is supported.
-Tests: four synthetic profile fixtures, real existing Basic/SHA256 Digest, wrong auth, identity, zero, null/malformed, no controls, original regression suite, local MQTT wire and race/vet. Platform candidate uses original seven P045 fixtures plus one representative component per four T030 models, no physical device claims. Market/production main unchanged.
+# TP-819-v2 T030 Shelly input-state & passive event candidate (not released)
+
+T030 免费、复用现有 shelly-local 仓及 PR #1；已发布 P045 v1.0.2 继电器/插座控制和原采集不受本增量改动。支持精确 i3 SHIX3-1 三通道；Plus i4 SNSN-0024X、Plus i4 DC SNSN-0D24X、i4 Gen3 S3SN-0024X 四通道。i4 DC Gen3 虽出现在厂商通用 Input 文档，但精确型号/设备 ID 前缀未核实，HOLD，不猜测接入。输入设备无自身继电器，不调用任何控制、Input.Trigger、SetConfig、factory reset、云 API 或自动修改 MQTT/Webhook 配置。
+
+## 输入状态及事件范围
+- i3：逻辑状态 0/1，同时读取设备自身 uint16 event_cnt（字段存在且有效才报告 input_event_count），支持 S/L/SS/SSS/SL/LS 当前 event 码的尽力观察；正常轮询 ≥10s，厂家事件码仅存 5s，因此无法保证每次按键都收到。初次、重连、上游采集失败后恢复、计数回退/重启先基线；相同计数不重复；相同事件类别不同递增计数是不同观察。跳号仅在有效当前码仍存在时报告最后一条并标示 unobserved_before，绝不根据 last_sequence、缺失码或变化的输入状态重构漏掉的事件。缺失/过期事件码仍可读计数但不造事件。需要设备已启用认证、合法账号、实际 status MAC 和 uptime，未经验证仅普通状态监测。实时 Gen1 上游 MQTT（设备所有者预配独立可信 broker 与精确主题 ACL）是另一条待实际验收的增强路线，本候选不声称 i3 无损实时事件。
+- Gen2/3：对四个确切通道以正常 HTTP(S) SHA-256 digest 读取固定 Input.GetConfig?id=N（不允许任意 query/method）。有效启用 switch 返回 input_state 0/1 与 input_enabled=true、input_mode_button=false；有效启用 button 的 null 是无状态，返回模式/启用元数据和在线状态，不产生 input_state=0；禁用且 null 返回 input_enabled=false（设备可达，不等于物理离线）、无状态值；错通道、未知配置或不一致类型拒绝。历史/当前旧 input_state 可能保留为原先有效的旧样本，显示侧应结合当前模式/启用标志及时间戳，不将其解释为现在值。
+
+## 原生事件接入
+单资产绑定 protocol_config 保留真实 remote_id/外部发现号，物主明确授权后增加 input_events_enabled=true（默认关闭，不来自服务凭据）。只接受已启用、激活、租户/设备/凭据实际绑定、近时认证列表与真实支持型号的输入通道；输入即使误设 control_enabled=true 也无任何继电器控制资格；同 MAC+通道重复绑定不发送事件。保持现有每设备 MQTT 令牌隔离。
+
+i3 本地状态尽力观察使用上述去重/基线。Gen2/3 按 OEM 原生 /rpc 入站 WebSocket（HTTP origin 对应 ws，HTTPS 对应正常证书校验 wss；无代理、无跳转，同 CIDR/DNS 全地址检查）。要求明确启用认证、正常合法凭据、采样周期≤60s 且采集到新鲜已启用 button 模式，每端点至多一个 WS（限16并发），仅发只读 Shelly.GetStatus 的 SHA-256 challenge/response（旧数值 nonce 及新字符串 nonce，均校验返回实际 src/dst/请求 id、MAC、四通道、同步 UTC 时钟）。不允许无挑战、弱认证、未知来源或错设备。不接受认证前通知；只收实际 NotifyEvent 下确切 source/dest/component/input id 的 btn_down/up、single/double/triple/long_push。设备声明的 source timestamp 和实时 UTC 需相符，保守跳过认证后第一个未完整秒，拒绝旧/未来或错误时间、错误身份、任意类型。以实际设备+通道+事件类型+源时间戳规范化哈希去重，跨重连同元组 ID 保持稳定，不能把两个源时间完全相同的事件武断判为两次；不同时间相同类型分开观察。输入配置改变、授权撤销、网络丢失/超时、设备状态失效取消或暂停，重新认证和新鲜读回后恢复；不回放积压。官方限制 80 通知/分钟，接入方额外限制 80 帧/事件每滚动分钟（超则关闭退避），厂家或链路漏掉的事件无法恢复。事件是设备报告，不能证明确为机械按键动作（其他合法客户端可能触发设备事件），本插件从不主动触发输入。
+
+原版 CE v1.4.9 实际源码 internal/app/broker_ingress_e2e_test.go 200–242 验证原生直接设备 devices/event/<message_id> QoS1、不 retain、{source_event_id,method,params} 持久化去重；本候选严格按同样 payload（method 为 input_single_push 等固定允许类型, params 含 channel/观察或源时间戳，Gen1另有 counter/event_code/unobserved_before）。相同源 ID 可被平台去重，不承诺 exactly-once。无法确认 publish ACK 时不自动重传。设备事件和遥测独立。还需实际 stock 原生事件历史与 tenant model definitions 验收；本地真实 loopback broker 成功不等于正式平台持久化验收。
+
+## 原始依据
+- https://shelly-api-docs.shelly.cloud/gen1/#shelly-i3-input-events
+- https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Input/
+- https://shelly-api-docs.shelly.cloud/gen2/General/Authentication/
+- https://shelly-api-docs.shelly.cloud/gen2/General/RPCChannels/
+- https://shelly-api-docs.shelly.cloud/gen2/General/Notifications/
+- https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Sys/
+- https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen2/ShellyPlusI4/
+- https://www.shelly.com/products/shelly-i4-gen3
+
+## 本地证据
+实际 loopback HTTP、独立合成 WebSocket challenge/response（新/旧 nonce）和真实 Mosquitto ACL 原生事件 QoS1 发布。覆盖四款型号全部通道，启用/禁用 null 不造值、坏认证、错通道、Gen1 计数去重/间断/恢复/重复、Gen2 实际同类型不同时间两个事件、相同元组重传、错来源/目的/通道/旧时间过滤、真实断连正常冷却后重新认证、撤销后无事件、无物理写入。保持已有 relay 正/反向回读与七 profile 测试。真实 ThingsPanel 1.4.10 平台事件持久化、模板资源中心发布、真机尚未验收，禁止宣称正式支持。
