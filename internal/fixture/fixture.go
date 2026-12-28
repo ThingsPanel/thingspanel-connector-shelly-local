@@ -22,6 +22,10 @@ type Device struct {
 	IDPrefix string
 	Fault    atomic.Int64
 	Requests atomic.Int64
+	// Explicitly enabled only in the disposable CI synthetic device.
+	ControlLab bool
+	OutputOff  atomic.Bool
+	Writes     atomic.Int64
 }
 
 func hash(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
@@ -78,7 +82,7 @@ func (d *Device) state() map[string]any {
 		o["relays"] = []any{map[string]any{"ison": false}}
 		o["meters"] = []any{meter(0, 0)}
 	case "gen1pm":
-		o["relays"] = []any{map[string]any{"ison": true}}
+		o["relays"] = []any{map[string]any{"ison": !d.OutputOff.Load()}}
 		o["meters"] = []any{meter(0, 60000)}
 	case "gen1multi":
 		o["relays"] = []any{map[string]any{"ison": true}, map[string]any{"ison": false}}
@@ -88,11 +92,15 @@ func (d *Device) state() map[string]any {
 		o["emeters"] = []any{map[string]any{"power": -80, "total": 1234, "total_returned": 500, "is_valid": true, "voltage": 231}}
 	case "switch":
 		o["switch:0"] = sw(0, 0)
+		o["switch:0"].(map[string]any)["output"] = !d.OutputOff.Load()
 	case "switchbare":
 		o["switch:0"] = map[string]any{"id": 0, "output": false}
 	case "multi":
 		for i := 0; i < 4; i++ {
 			o[fmt.Sprintf("switch:%d", i)] = sw(i, float64(i))
+			if i == 3 {
+				o["switch:3"].(map[string]any)["output"] = !d.OutputOff.Load()
+			}
 		}
 	case "pm1":
 		m := sw(0, -50)
@@ -109,12 +117,60 @@ func (d *Device) state() map[string]any {
 }
 func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.Requests.Add(1)
-	if r.Method != http.MethodGet || r.URL.RawQuery != "" {
+	if r.Method != http.MethodGet {
 		w.WriteHeader(405)
 		return
 	}
 	info, realm, gen1 := d.identity()
 	w.Header().Set("Content-Type", "application/json")
+	// Synthetic-only independent observer. No mutation; simulator has no host port.
+	if d.ControlLab && r.URL.Path == "/__lab/control-observation" && r.URL.RawQuery == "" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"output": !d.OutputOff.Load(), "writes": d.Writes.Load()})
+		return
+	}
+	if d.ControlLab && ((gen1 && r.URL.Path == "/relay/0") || (!gen1 && r.URL.Path == "/rpc/Switch.Set")) {
+		want := false
+		if gen1 {
+			u, p, ok := r.BasicAuth()
+			if !ok || u != "admin" || p != Password {
+				w.WriteHeader(401)
+				return
+			}
+			if r.URL.RawQuery != "turn=on" && r.URL.RawQuery != "turn=off" {
+				w.WriteHeader(400)
+				return
+			}
+			want = r.URL.RawQuery == "turn=on"
+		} else {
+			// Exact digest request URI includes query; challenge itself cannot mutate.
+			if !validDigest(r.Header.Get("Authorization"), realm, r.URL.RequestURI()) {
+				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, Nonce))
+				w.WriteHeader(401)
+				return
+			}
+			id := 0
+			if d.Mode == "multi" {
+				id = 3
+			}
+			if r.URL.RawQuery != fmt.Sprintf("id=%d&on=true", id) && r.URL.RawQuery != fmt.Sprintf("id=%d&on=false", id) {
+				w.WriteHeader(400)
+				return
+			}
+			want = r.URL.Query().Get("on") == "true"
+		}
+		old := !d.OutputOff.Swap(!want)
+		d.Writes.Add(1)
+		if gen1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ison": want})
+		} else {
+			_ = json.NewEncoder(w).Encode(map[string]any{"was_on": old})
+		}
+		return
+	}
+	if r.URL.RawQuery != "" {
+		w.WriteHeader(405)
+		return
+	}
 	if r.URL.Path == "/shelly" {
 		if r.Header.Get("Authorization") != "" {
 			w.WriteHeader(400)

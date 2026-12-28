@@ -12,6 +12,8 @@ if not plugin_id:raise RuntimeError('No installed service-plugin ID')
 form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin_id})
 assert 'base_url' in json.dumps(form) and 'password' in json.dumps(form), 'actual platform voucher form missing required fields'
 print('Platform service plugin registry & voucher form OK')
+control_profiles={'gen1pm','switch'}
+command_profiles=control_profiles|{'multi'}
 root=pathlib.Path(__file__).resolve().parent
 statefile='p045-bound-ids.json'
 try: state=read_private(statefile)
@@ -56,7 +58,7 @@ for task,(port,component,count,expected) in profiles.items():
     assert set(identity)=={'device_number','remote_id'} and 'lab-shelly-password' not in device['protocol_config']
     print(task,'Actual platform discovered external ID',device['device_number'],'remote ID',json.loads(device['protocol_config']).get('remote_id'))
     if not current.get('template_id'):
-        t=api('POST','/api/v1/device/template',tenant,{'name':'TP819-LAB-'+task+'-'+profile_name,'description':'Read-only lab fixture; no real equipment'})
+        t=api('POST','/api/v1/device/template',tenant,{'name':'TP819-LAB-'+task+'-'+profile_name,'description':'Synthetic lab fixture; no real equipment; explicit opt-in required for control'})
         if isinstance(t,dict) and t.get('id'):tid=t['id']
         else:
             items=api('GET','/api/v1/device/template',tenant,query={'name':'TP819-LAB-'+task+'-'+profile_name,'page':1,'page_size':10})
@@ -67,7 +69,10 @@ for task,(port,component,count,expected) in profiles.items():
         for key in expected:
             field={'data_identifier':key,'data_name':key,'unit':unit(key),'data_type':'Number','read_write_flag':'R','description':''}
             api('POST','/api/v1/device/model/telemetry',tenant,{**field,'device_template_id':tid})
-        print(task,'Created actual read-only Thing Model with',len(expected),'fields',tid)
+        if task in command_profiles:
+            params=json.dumps([{'data_identifier':'value','data_name':'Power','param_type':'Boolean','data_type':'Boolean'}],separators=(',',':'))
+            api('POST','/api/v1/device/model/commands',tenant,{'device_template_id':tid,'data_name':'Set power','data_identifier':'set_power','params':params,'description':'Synthetic authorized switch fixture only'})
+        print(task,'Created actual Thing Model with',len(expected),'observation fields',tid)
     current=state[task]
     if not current.get('config_id'):
         new=api('POST','/api/v1/device_config',tenant,{'name':'TP819-LAB-'+task+'-config','device_type':'1','protocol_type':'MQTT','device_conn_type':'B','device_template_id':current['template_id']})
@@ -75,7 +80,9 @@ for task,(port,component,count,expected) in profiles.items():
         persist(task,{'config_id':new['id']});print(task,'Created device template/config',new['id'])
     current=state[task]
     if not current.get('device_id'):
-        result=api('POST','/api/v1/device/service/access/batch',tenant,{'service_access_id':current['access_id'],'device_list':[{'device_name':'TP819-LAB-'+task,'device_number':device['device_number'],'device_config_id':current['config_id'],'protocol_config':device['protocol_config']}]})
+        binding_protocol=dict(identity)
+        if task in command_profiles:binding_protocol['control_enabled']=task in control_profiles
+        result=api('POST','/api/v1/device/service/access/batch',tenant,{'service_access_id':current['access_id'],'device_list':[{'device_name':'TP819-LAB-'+task,'device_number':device['device_number'],'device_config_id':current['config_id'],'protocol_config':json.dumps(binding_protocol,separators=(',',':'))}]})
         # API returns device rows; save only IDs, never vouchers.
         if isinstance(result,list) and len(result)==1:d=result[0]
         else:
@@ -84,5 +91,8 @@ for task,(port,component,count,expected) in profiles.items():
             assert len(hits)==1
             d=hits[0]
         assert d.get('id')
-        persist(task,{'device_id':d['id'],'device_number':device['device_number'],'expected':expected});print(task,'Actual platform bound device',d['id'])
+        detail=api('GET','/api/v1/device/detail/'+d['id'],tenant)
+        assert detail.get('device_number')!=device['device_number'], 'must use actual platform number distinct from discovery'
+        assert detail.get('device_number') and json.loads(detail['protocol_config'])==binding_protocol
+        persist(task,{'device_id':d['id'],'device_number':device['device_number'],'actual_device_number':detail['device_number'],'protocol':binding_protocol,'expected':expected});print(task,'Actual platform bound device',d['id'])
 print('BIND COMPLETE')

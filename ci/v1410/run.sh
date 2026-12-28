@@ -131,9 +131,9 @@ IMAGE=$(docker image inspect "$TP819_PROJECT-p045:local" --format '{{.Id}}')
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
 x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+c=x['Config']; assert c['User']=='65534:65534' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PY
-note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
+note "PASS local image $IMAGE linux/amd64 UID:GID 65534:65534; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
@@ -147,7 +147,7 @@ step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BA
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./cmd/mock-service' _ "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -159,16 +159,35 @@ python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
 python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
+step running-stock-image-policy python3 "$CI/verify_running_policy.py" "$IMAGE"
+note 'PASS actual Agent activated exact locally built candidate image, UID/GID, read-only rootfs, caps, explicit CIDR'
 step actual-tenant-discovery-bind python3 "$CI/p045_bind.py"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
-STAGE=actual-readback-unbind
+STAGE=actual-readback-baseline
 set +e
-python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
+python3 "$CI/readback.py" --baseline-only > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
 grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
+note 'PASS actual-readback-baseline'
+STAGE=actual-native-command-control
+set +e
+python3 "$CI/control_readback.py" > "$BASE/private/control.log" 2>&1
+control_rc=$?
+set -e
+# Exact fixed evidence lines only, not command payloads, tokens, or private API logs.
+grep -E '^PASS (gen1pm|switch) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed))?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
+if ((control_rc)); then exit "$control_rc"; fi
+note 'PASS actual-native-command-control'
+STAGE=actual-readback-unbind
+set +e
+python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
+unbind_rc=$?
+set -e
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
+if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS seven fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
+note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control); physical hardware and formal release NOT tested'
