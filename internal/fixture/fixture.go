@@ -48,6 +48,14 @@ func validDigest(s, realm, path string) bool {
 	return f["realm"] == realm && f["username"] == "admin" && f["nonce"] == Nonce && f["uri"] == path && f["nc"] == "00000001" && f["qop"] == "auth" && f["algorithm"] == "SHA-256" && f["cnonce"] != "" && f["response"] == expected
 }
 func (d *Device) identity() (map[string]any, string, bool) {
+	if d.Mode == "gen1i3" {
+		return map[string]any{"mac": "AABBCCDDEE01", "type": "SHIX3-1", "auth": true}, "", true
+	}
+	if d.Mode == "plusi4" || d.Mode == "plusi4dc" || d.Mode == "i4g3" {
+		vals := map[string][]any{"plusi4": {"shellyplusi4", "SNSN-0024X", "aabbccddee02", 2}, "plusi4dc": {"shellyplusi4dc", "SNSN-0D24X", "aabbccddee03", 2}, "i4g3": {"shellyi4g3", "S3SN-0024X", "aabbccddee04", 3}}[d.Mode]
+		id := vals[0].(string) + "-" + vals[2].(string)
+		return map[string]any{"mac": strings.ToUpper(vals[2].(string)), "id": id, "model": vals[1], "gen": vals[3], "auth_en": true}, id, false
+	}
 	if strings.HasPrefix(d.Mode, "gen1") {
 		model := d.Model
 		if model == "" {
@@ -78,6 +86,12 @@ func sw(i int, p float64) map[string]any {
 func (d *Device) state() map[string]any {
 	o := map[string]any{}
 	switch d.Mode {
+	case "gen1i3":
+		o["inputs"] = []any{map[string]any{"input": 0}, map[string]any{"input": 1}, map[string]any{"input": 0}}
+	case "plusi4", "plusi4dc", "i4g3":
+		for i := 0; i < 4; i++ {
+			o[fmt.Sprintf("input:%d", i)] = map[string]any{"id": i, "state": i%2 == 1}
+		}
 	case "gen1relay":
 		o["relays"] = []any{map[string]any{"ison": false}}
 		o["meters"] = []any{meter(0, 0)}

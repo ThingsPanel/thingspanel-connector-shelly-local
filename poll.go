@@ -116,7 +116,7 @@ func deviceNumber(_ pollConfig, id string) string {
 }
 
 var macPattern = regexp.MustCompile("^[0-9a-f]{12}$")
-var remotePattern = regexp.MustCompile("^[0-9a-f]{12}/(relay|emeter|switch|pm1|em1|em):([0-9]|[1-5][0-9]|6[0-3])$")
+var remotePattern = regexp.MustCompile("^[0-9a-f]{12}/(relay|emeter|switch|pm1|em1|em|input):([0-9]|[1-5][0-9]|6[0-3])$")
 var componentPattern = regexp.MustCompile("^(switch|pm1|em1|em):([0-9]|[1-5][0-9]|6[0-3])$")
 var digestToken = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(?:"([^"\\\r\n]*)"|([^,\s"]+))\s*(?:,\s*|$)`)
 var digestSafe = regexp.MustCompile(`^[A-Za-z0-9_./+=:-]{1,512}$`)
@@ -281,7 +281,7 @@ func newSample(mac, component, name string, now time.Time) sample {
 	return sample{ID: mac + "/" + component, Name: name + " " + component, Values: map[string]any{}, Observed: now.UTC()}
 }
 
-var gen1Models = map[string]bool{"SHSW-1": false, "SHSW-PM": true, "SHSW-25": true, "SHPLG-S": true, "SHPLG-1": true, "SHPLG2-1": true, "SHEM": true, "SHEM-3": true}
+var gen1Models = map[string]bool{"SHIX3-1": false, "SHSW-1": false, "SHSW-PM": true, "SHSW-25": true, "SHPLG-S": true, "SHPLG-1": true, "SHPLG2-1": true, "SHEM": true, "SHEM-3": true}
 var gen2Names = map[string]bool{
 	"shellyplus1": true, "shellyplus1pm": true, "shellyplus2pm": true, "shellyplus1mini": true, "shellyplus1pmmini": true,
 	"shellypluspmmini": true, "shellypro1": true, "shellypro1pm": true, "shellypro2": true, "shellypro2pm": true, "shellypro3": true, "shellypro4pm": true, "shellyproem": true, "shellyproem50": true, "shellypro3em": true, "shellyplusplugs": true, "shellyplusplugm": true, "shellyplugs": true, "shellyplugm": true,
@@ -314,6 +314,9 @@ func identity(obj map[string]any) (mac, id, model string, gen int, err error) {
 	id = strings.ToLower(stringv(obj["id"]))
 	model = stringv(obj["model"])
 	suffix := "-" + mac
+	if isT030InputModel(gen, model, strings.TrimSuffix(id, suffix)) && strings.HasSuffix(id, suffix) {
+		return
+	}
 	if !strings.HasSuffix(id, suffix) || !gen2Names[strings.TrimSuffix(id, suffix)] || model == "" || len(model) > 100 {
 		err = errors.New("model not in supported free scope")
 	}
@@ -321,6 +324,9 @@ func identity(obj map[string]any) (mac, id, model string, gen int, err error) {
 }
 
 func gen1Samples(mac, model string, status map[string]any, now time.Time) []sample {
+	if model == "SHIX3-1" {
+		return gen1InputSamples(mac, model, status, now)
+	}
 	relays := asList(status["relays"])
 	meters := asList(status["meters"])
 	emeters := asList(status["emeters"])
@@ -366,6 +372,9 @@ func gen1Samples(mac, model string, status map[string]any, now time.Time) []samp
 	return out
 }
 func gen2Samples(mac, model, deviceID string, status map[string]any, now time.Time) []sample {
+	if isT030InputModel(2, model, strings.TrimSuffix(deviceID, "-"+mac)) || isT030InputModel(3, model, strings.TrimSuffix(deviceID, "-"+mac)) {
+		return gen2InputSamples(mac, model, status, now)
+	}
 	var out []sample
 	keys := make([]string, 0, len(status))
 	for k := range status {

@@ -43,7 +43,7 @@ PYDIAG
   exit "$rc"
 }
 trap finish EXIT
-note "P045 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
+note "P045/T030 candidate real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
 note "source $(git rev-parse HEAD)"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
@@ -179,7 +179,7 @@ python3 "$CI/readback.py" --baseline-only > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|plusi4dc|i4g3) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-baseline'
 STAGE=actual-native-command-control
@@ -201,8 +201,8 @@ set +e
 python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
 unbind_rc=$?
 set -e
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|plusi4dc|i4g3) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
 if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
-note 'PASS seven fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control); physical hardware and formal release NOT tested'
+note 'PASS eleven fixture profiles (seven base + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
+note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 input states); physical hardware and formal release NOT tested'
