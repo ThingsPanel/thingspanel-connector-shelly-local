@@ -3,28 +3,36 @@
 Only fixed fixture IDs from tenant API, no DB writes, raw rows never logged/artifacted.
 """
 from lab_api import *
-import re,subprocess,uuid
+import re,subprocess,uuid,sys
+from input_event_scope import scoped_tenant_id, scoped_device_id
 from datetime import datetime
+# Stage labels are static and allowlisted by run.sh; never include raw DB/API details.
+stage='setup'
+def fixed_stage_failure(kind, value, traceback):
+    print('FAIL_STAGE '+stage,flush=True)
+    sys.__excepthook__(kind,value,traceback)  # private runner-only log
+sys.excepthook=fixed_stage_failure
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux'
 project=os.environ['TP819_PROJECT']
 assert re.fullmatch(r'tp819-ci-[0-9]+-[0-9]+',project)
 assert ROOT==pathlib.Path(os.environ['RUNNER_TEMP'])/project/'stack'
+stage='tenant-login'
 admin,tenant=init()
+stage='binding-scope'
 bound=read_private('p045-bound-ids.json')
 tasks=('gen1i3','plusi4','plusi4dc','i4g3')
 ports={'gen1i3':18091,'plusi4':18092,'plusi4dc':18093,'i4g3':18094}
 assert set(tasks)<=set(bound)
-# IDs come from real API, checked exact UUID shape. No arbitrary DB inputs.
+# Pinned CE generates 8 lowercase hex tenant IDs for fresh tenant users;
+# device IDs remain full UUID. Both are from real authenticated API bindings,
+# never arbitrary DB inputs.
 fixture={}
-def uuid_id(s):
-    assert isinstance(s,str) and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}',s)
-    return s
 for task in tasks:
     p=bound[task]
-    d=api('GET','/api/v1/device/detail/'+uuid_id(p['device_id']),tenant)
+    d=api('GET','/api/v1/device/detail/'+scoped_device_id(p['device_id']),tenant)
     assert d['id']==p['device_id'] and d['device_number']==p['actual_device_number']
     assert json.loads(d['protocol_config'])==p['protocol'] and p['protocol']['input_events_enabled'] is False
-    fixture[task]=(uuid_id(d['tenant_id']),uuid_id(d['id']))
+    fixture[task]=(scoped_tenant_id(d['tenant_id']),scoped_device_id(d['id']))
 assert len({x[0] for x in fixture.values()})==1 and len({x[1] for x in fixture.values()})==4
 # psql uses local disposable host/container secret without exposing it, readonly
 # transaction plus exact tenant+device predicate, one aggregate result only.
@@ -119,18 +127,23 @@ def model_events(task,token=tenant):
     p=bound[task];out=api('GET','/api/v1/device/model/events',token,query={'device_template_id':p['template_id'],'page':1,'page_size':50})
     return out.get('list',[]) if isinstance(out,dict) else out
 for task in tasks:
+    stage='event-model-readback'
     actual=model_events(task)
     expect=('single_push','double_push','triple_push','long_push','short_long_push','long_short_push') if task=='gen1i3' else ('btn_down','btn_up','single_push','double_push','triple_push','long_push')
     assert {r['data_identifier'] for r in actual}=={'input_'+e for e in expect}
     assert all(r.get('device_template_id')==bound[task]['template_id'] for r in actual)
+    assert all(r.get('tenant_id')==fixture[task][0] for r in actual)
+    stage='initial-persistence-readonly'
     assert verify_count(task,0) is not None
 print('PASS actual tenant event model definitions',flush=True)
+stage='button-null-readback'
 for t,enabled in [('plusi4',True),('plusi4dc',False)]:
     rows=current(t);assert rows['input_enabled']['value'] is enabled and rows['input_mode_button']['value'] is True and 'input_state' not in rows
     p=api('GET','/api/v1/device/online/status/'+fixture[t][1],tenant);assert p['is_online']==1 and p['device_status']==1
 print('PASS button null disabled input and online without false state',flush=True)
 # Default off: genuine fixture stimuli generate independently, connector has
 # no authorized session, no event history fabricated.
+stage='default-opt-out'
 i0=observe('gen1i3');b0=observe('plusi4')
 press_gen1_live();press('plusi4')
 assert observe('gen1i3')['generated']==i0['generated']+1 and observe('plusi4')['generated']==b0['generated']+1 and observe('plusi4')['sessions']==0
@@ -138,6 +151,7 @@ for t in tasks:quiet(t,0,1)
 print('PASS default opt-out no event persistence',flush=True)
 # Gen1: wait beyond activation, baseline then inject in the valid five-second
 # event lifetime immediately before an independently observed 10s poll.
+stage='gen1-observation'
 g='gen1i3';gwall=time.time();update(g,True)
 wait('Gen1 post-optin fresh monitor',lambda:fresh(g,'input_event_count',gwall),60)
 # Need one full fresh reconcile+poll; no historical event should be replayed.
@@ -154,6 +168,7 @@ second=gen1_press_expected(2);assert second==first+1
 time.sleep(12);quiet(g,2,2)
 print('PASS Gen1 distinct observed repeat events and stored durable receipt',flush=True)
 # Gen2: authenticated stock connector WS after explicit per-asset authorization.
+stage='gen2-observation'
 b='plusi4';wall=time.time();update(b,True)
 wait('Gen2 post-optin fresh monitor',lambda:fresh(b,'input_enabled',wall),60)
 session=wait('Gen2 actual fixture authenticated WS',lambda:(o if (o:=observe(b))['sessions']==1 and o['auth_count']>0 else None),70)
@@ -168,6 +183,7 @@ rep=press(b,replay=True);assert rep['generated']==p2['generated'] and rep['deliv
 quiet(b,2,5)
 print('PASS Gen2 distinct device events and duplicate exact tuple suppressed in storage',flush=True)
 # Wrong channel envelope is independently injected; no cross-channel persistence.
+stage='wrong-channel-disabled'
 wrong=press(b,channel=1);assert wrong['generated']==p2['generated']+1
 quiet(b,2,3)
 disabled='plusi4dc';update(disabled,True);time.sleep(24)
@@ -175,6 +191,7 @@ assert observe(disabled)['sessions']==0
 press(disabled);quiet(disabled,0,5);quiet('i4g3',0,2)
 print('PASS wrong channel disabled physical input and default opt-out denied',flush=True)
 # Normal actual tenant API denies foreign fixture access and event model records.
+stage='foreign-tenant'
 other={'email':'tp819-lab-t030-other@example.invalid','password':'Aa9!'+secrets.token_hex(9)}
 api('POST','/api/v1/user',admin,{**other,'name':'TP819 T030 Other Tenant','phone_number':'2025550111','remark':'isolated test only'})
 ot=login(other)
@@ -192,6 +209,7 @@ for t in (g,b):
     assert json.loads(actual['protocol_config'])['input_events_enabled'] is True
 print('PASS foreign tenant device/model access denied',flush=True)
 # Revoke via normal API, wait for ordinary binding reconciliation and WS close.
+stage='revocation'
 update(g,False);update(b,False)
 wait('revoked WS closed',lambda:observe(b)['sessions']==0,60)
 time.sleep(21)
@@ -199,6 +217,7 @@ press_gen1_live();press(b)
 time.sleep(12)
 quiet(g,2,3);quiet(b,2,3);quiet(disabled,0,2);quiet('i4g3',0,2)
 print('PASS revoked input authorization no further persisted event',flush=True)
+stage='zero-vendor-writes'
 assert all(observe(t)['writes']==0 for t in tasks)
 print('PASS input fixtures zero vendor writes',flush=True)
 print('PASS tenant event history API unavailable source verified read-only persistence only',flush=True)

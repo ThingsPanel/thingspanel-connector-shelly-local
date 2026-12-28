@@ -203,6 +203,7 @@ event_rc=$?
 set -e
 grep -E '^PASS (actual tenant event model definitions|button null disabled input and online without false state|default opt-out no event persistence|Gen1 distinct observed repeat events and stored durable receipt|Gen2 distinct device events and duplicate exact tuple suppressed in storage|wrong channel disabled physical input and default opt-out denied|foreign tenant device/model access denied|revoked input authorization no further persisted event|input fixtures zero vendor writes|tenant event history API unavailable source verified read-only persistence only)$' "$BASE/private/input-events.log" >> "$E" || true
 if ((event_rc)); then
+  grep -E '^FAIL_STAGE (setup|tenant-login|binding-scope|event-model-readback|initial-persistence-readonly|button-null-readback|default-opt-out|gen1-observation|gen2-observation|wrong-channel-disabled|foreign-tenant|revocation|zero-vendor-writes)$' "$BASE/private/input-events.log" >> "$E" || true
   grep -E '^FAIL_GATE (Gen1 actual fresh poll|Gen1 poll after independent press|Gen1 fresh counter current|Gen1 post-optin fresh monitor|Gen1 durable event|Gen2 post-optin fresh monitor|Gen2 actual fixture authenticated WS|Gen2 first stored event|Gen2 second stored event|revoked WS closed)$' "$BASE/private/input-events.log" >> "$E" || true
   exit "$event_rc"
 fi
