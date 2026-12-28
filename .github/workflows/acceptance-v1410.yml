@@ -1,10 +1,11 @@
-name: P045 isolated ThingsPanel v1.4.10 acceptance
+name: T220 local-only ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   acceptance:
+    if: github.ref_name == 'tp819/t220-temperature-readonly'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
@@ -13,6 +14,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - run: GOMAXPROCS=2 go test -race -p 2 -count=1 ./... && GOMAXPROCS=2 go vet -p 2 ./...
       - name: Actual isolated platform acceptance (no publication)
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
@@ -22,7 +27,7 @@ jobs:
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" TP819_T220_LOCAL_ONLY=true GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
@@ -32,7 +37,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P045-v1410-${{ github.run_id }}-${{ github.run_attempt }}
+          name: T220-local-only-v1410-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14

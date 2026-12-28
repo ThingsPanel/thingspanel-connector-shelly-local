@@ -23,6 +23,7 @@ import (
 type pollConfig struct {
 	Endpoint, Username, Password    string
 	IntervalSeconds, TimeoutSeconds int
+	TemperatureAddon                bool
 }
 type sample struct {
 	ID, Name string
@@ -102,6 +103,16 @@ func parseConfig(v map[string]any) (pollConfig, error) {
 	}
 	if c.TimeoutSeconds, e = seconds(v, "timeout_seconds", 8, 1, 30); e != nil {
 		return c, e
+	}
+	if raw, present := v["temperature_addon"]; present {
+		flag, ok := raw.(bool)
+		if !ok {
+			return c, errors.New("invalid temperature_addon flag")
+		}
+		c.TemperatureAddon = flag
+	}
+	if c.TemperatureAddon && (c.Password == "" || c.Username != "admin") {
+		return c, errors.New("temperature add-on requires authorized admin Digest password")
 	}
 	return c, nil
 }
@@ -186,6 +197,7 @@ func fetchJSON(ctx context.Context, c pollConfig, client *http.Client, path stri
 	if e != nil {
 		return nil, errors.New("HTTP network/TLS/timeout")
 	}
+	authenticated := false
 	if resp.StatusCode == 401 && gen > 1 && path == "/rpc/Shelly.GetStatus" && c.Password != "" && c.Username == "admin" {
 		hdr, err := digestHeader(resp.Header.Get("WWW-Authenticate"), realm, path, c.Password)
 		resp.Body.Close()
@@ -193,6 +205,7 @@ func fetchJSON(ctx context.Context, c pollConfig, client *http.Client, path stri
 			return nil, &pollError{reason: "unsupported authentication challenge", retryAfter: time.Minute}
 		}
 		req.Header.Set("Authorization", hdr)
+		authenticated = true
 		resp, e = client.Do(req)
 		if e != nil {
 			return nil, errors.New("authenticated HTTP request failed")
@@ -213,6 +226,9 @@ func fetchJSON(ctx context.Context, c pollConfig, client *http.Client, path stri
 			}
 		}
 		return nil, pe
+	}
+	if c.TemperatureAddon && path == "/rpc/Shelly.GetStatus" && !authenticated {
+		return nil, &pollError{reason: "temperature add-on protected status did not authenticate", retryAfter: time.Minute}
 	}
 	const limit = 2 << 20
 	bytes, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -457,6 +473,11 @@ func poll(ctx context.Context, c pollConfig, client *http.Client, now time.Time)
 	if e != nil {
 		return nil, e
 	}
+	if c.TemperatureAddon {
+		if e = temperatureAddonIdentity(info, mac, id, model, gen); e != nil {
+			return nil, e
+		}
+	}
 	var path string
 	if gen == 1 {
 		path = "/status"
@@ -474,11 +495,16 @@ func poll(ctx context.Context, c pollConfig, client *http.Client, now time.Time)
 	if gen > 1 {
 		statusMAC = asMap(stat["sys"])["mac"]
 	}
+	if c.TemperatureAddon && statusMAC == nil {
+		return nil, errors.New("temperature add-on status MAC missing")
+	}
 	if statusMAC != nil && strings.ToLower(strings.ReplaceAll(stringv(statusMAC), ":", "")) != mac {
 		return nil, errors.New("status MAC mismatch")
 	}
 	var out []sample
-	if gen == 1 {
+	if c.TemperatureAddon {
+		out = temperatureAddonSamples(mac, model, stat, now)
+	} else if gen == 1 {
 		out = gen1Samples(mac, model, stat, now)
 	} else {
 		out = gen2Samples(mac, model, id, stat, now)

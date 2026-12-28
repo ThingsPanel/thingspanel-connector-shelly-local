@@ -11,6 +11,7 @@ plugin_id=plugin.get('id') if isinstance(plugin,dict) else None
 if not plugin_id:raise RuntimeError('No installed service-plugin ID')
 form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin_id})
 assert 'base_url' in json.dumps(form) and 'password' in json.dumps(form), 'actual platform voucher form missing required fields'
+assert 'temperature_addon' in json.dumps(form), 'temperature mode missing from actual voucher form'
 print('Platform service plugin registry & voucher form OK')
 root=pathlib.Path(__file__).resolve().parent
 statefile='p045-bound-ids.json'
@@ -25,10 +26,13 @@ profiles={
   'pm1':(18084,'pm1:0',1,{'active_power':-50,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
   'em1':(18085,'em1:0',1,{'active_power':-320,'energy_import':1.25,'energy_returned':.35,'voltage':235}),
   'em':(18086,'em:0',1,{'active_power':80,'a_active_power':-120,'b_active_power':100,'c_active_power':100,'a_energy_import':1,'a_energy_returned':2,'b_energy_import':3,'b_energy_returned':4,'c_energy_import':5,'c_energy_returned':6}),
+  'temperature-addon':(18091,'temperature:100',3,{'temperature_c':-7.5,'temperature_f':18.5}),
   'multi':(18088,'switch:3',4,{'output':1,'active_power':3,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
 }
 def unit(key):
     if key=='output': return ''
+    if key=='temperature_c': return '°C'
+    if key=='temperature_f': return '°F'
     if key.endswith('active_power'): return 'W'
     if 'energy' in key: return 'kWh'
     if key.endswith('voltage'): return 'V'
@@ -37,6 +41,7 @@ def unit(key):
 for task,(port,component,count,expected) in profiles.items():
     profile_name=task
     cfg={'base_url':f'http://172.31.219.240:{port}','username':'admin','password':'lab-shelly-password','interval_seconds':10,'timeout_seconds':8}
+    if task=='temperature-addon': cfg['temperature_addon']=True
     voucher=json.dumps(cfg,separators=(',',':'))
     persist(task,{'voucher':voucher})  # private runner-only state; never logged/uploaded
     current=state.get(task,{})

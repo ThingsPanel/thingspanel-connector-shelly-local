@@ -123,14 +123,13 @@ STAGE=official-agent-checksum
 printf '%s  %s\n' 'baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656' "$BASE/private/tp-agent-linux-amd64" | sha256sum -c --status
 chmod 700 "$BASE/private/tp-agent-linux-amd64"
 note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656 (release plugin-connectors-v1.0.2; architecture-specific binary, no embedded VCS revision)'
-# Pull the exact test-only published candidate; no production marketplace/release.
-[[ "$TP819_STOCK_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-shelly-local@sha256:[0-9a-f]{64}$ ]]
-[[ "$TP819_STOCK_CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
-step pull-exact-stock-candidate docker pull --platform linux/amd64 "$TP819_STOCK_REF"
+# T220 branch: a fresh build in this disposable runner, never pushed to a registry.
+[[ "${TP819_T220_LOCAL_ONLY:-}" == true ]]
+LOCAL_TAG="$TP819_PROJECT-t220-local:only"
+step local-candidate-build docker build --platform linux/amd64 --tag "$LOCAL_TAG" "$REPO"
 STAGE=image-policy
-IMAGE=$(docker image inspect "$TP819_STOCK_REF" --format '{{.Id}}')
-[[ "$IMAGE" == "$TP819_STOCK_CONFIG" ]]
-note "PASS exact stock candidate $TP819_STOCK_REF config $IMAGE"
+IMAGE=$(docker image inspect "$LOCAL_TAG" --format '{{.Id}}')
+note "PASS local-only T220 candidate source $(git -C "$REPO" rev-parse HEAD) config $IMAGE; no registry publication"
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
@@ -173,8 +172,8 @@ python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|temperature-addon) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
-note 'PASS seven fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
+note 'PASS eight fixture profiles, including T220: real tenant discovery and device binding, current & history data, online status, unbind verified'
+note 'PASS PLATFORM ACCEPTANCE (local-only synthetic-device test); hardware and formal release NOT tested'

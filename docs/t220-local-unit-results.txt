@@ -1,0 +1,6 @@
+GOMAXPROCS=2 go test -race -p 2 -count=1 ./...
+GOMAXPROCS=2 go vet -p 2 ./...
+ok  	github.com/ThingsPanel/thingspanel-connector-shelly-local	1.582s
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/cmd/mock-service	[no test files]
+?   	github.com/ThingsPanel/thingspanel-connector-shelly-local/internal/fixture	[no test files]
+go vet PASS

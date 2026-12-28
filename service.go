@@ -66,12 +66,13 @@ func clone(m map[string]any) map[string]any {
 }
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Shelly 本地组件只读采集", "properties": map[string]any{
-		"base_url":         map[string]any{"type": "string", "title": "设备地址，仅 origin"},
-		"username":         map[string]any{"type": "string", "title": "设备账号（Gen2+ 固定 admin）", "default": "admin"},
-		"password":         map[string]any{"type": "string", "title": "已授权密码（设备未启用认证时留空）", "inputType": "password"},
-		"interval_seconds": map[string]any{"type": "integer", "title": "采集周期（秒）", "minimum": 10, "maximum": 86400, "default": 30},
-		"timeout_seconds":  map[string]any{"type": "integer", "title": "每轮超时（秒）", "minimum": 1, "maximum": 30, "default": 8},
-	}, "required": []string{"base_url"}, "x-order": []string{"base_url", "username", "password", "interval_seconds", "timeout_seconds"}},
+		"base_url":          map[string]any{"type": "string", "title": "设备地址，仅 origin"},
+		"username":          map[string]any{"type": "string", "title": "设备账号（Gen2+ 固定 admin）", "default": "admin"},
+		"password":          map[string]any{"type": "string", "title": "已授权密码（设备未启用认证时留空）", "inputType": "password"},
+		"temperature_addon": map[string]any{"type": "boolean", "title": "Plus Add-on 外置温度（仅已核 Gen2 EU 型号和授权 Digest），独立采集模式", "default": false},
+		"interval_seconds":  map[string]any{"type": "integer", "title": "采集周期（秒）", "minimum": 10, "maximum": 86400, "default": 30},
+		"timeout_seconds":   map[string]any{"type": "integer", "title": "每轮超时（秒）", "minimum": 1, "maximum": 30, "default": 8},
+	}, "required": []string{"base_url"}, "x-order": []string{"base_url", "username", "password", "temperature_addon", "interval_seconds", "timeout_seconds"}},
 		UISchema: map[string]any{"password": map[string]any{"ui:widget": "password"}}}, nil
 }
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
@@ -217,7 +218,7 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	if req.DeviceID == "" || req.AccessToken == "" || remote == "" {
 		return errors.New("binding requires device ID, device MQTT credential and remote ID")
 	}
-	if !remotePattern.MatchString(remote) || value(req.DeviceConfig, "device_number") != deviceNumber(c, remote) {
+	if !validComponentBinding(c, remote) || value(req.DeviceConfig, "device_number") != deviceNumber(c, remote) {
 		return errors.New("static identity mismatch")
 	}
 	if strings.ContainsAny(req.DeviceID, "/# +\x00\r\n") {

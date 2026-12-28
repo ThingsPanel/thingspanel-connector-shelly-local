@@ -62,6 +62,17 @@ func (d *Device) identity() (map[string]any, string, bool) {
 	if prefix == "" {
 		prefix = map[string]string{"switch": "shellyplus1pm", "switchbare": "shellyplus1", "pm1": "shellypluspmmini", "em1": "shellyproem", "em": "shellypro3em", "multi": "shellypro4pm", "paid": "shellytopac"}[d.Mode]
 	}
+	if d.Mode == "temperature-addon" {
+		if d.IDPrefix == "" {
+			prefix = "shellyplus1pm"
+		}
+		id := prefix + "-" + MAC
+		model := d.Model
+		if model == "" {
+			model = map[string]string{"shellyplus1": "SNSW-001X16EU", "shellyplus1pm": "SNSW-001P16EU", "shellyplus2pm": "SNSW-002P16EU"}[prefix]
+		}
+		return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": model, "gen": 2, "auth_en": true, "auth_domain": id}, id, false
+	}
 	id := prefix + "-" + MAC
 	return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": "fixture-" + prefix, "gen": 2, "auth_en": true}, id, false
 }
@@ -86,6 +97,14 @@ func (d *Device) state() map[string]any {
 	case "gen1em":
 		o["relays"] = []any{map[string]any{"ison": false}}
 		o["emeters"] = []any{map[string]any{"power": -80, "total": 1234, "total_returned": 500, "is_valid": true, "voltage": 231}}
+	case "temperature-addon":
+		o["switch:0"] = sw(0, 0)
+		o["temperature:0"] = map[string]any{"id": 0, "tC": 40, "tF": 104}
+		o["temperature:100"] = map[string]any{"id": 100, "tC": -7.5, "tF": 18.5}
+		o["temperature:101"] = map[string]any{"id": 101, "tC": 0, "tF": 32}
+		o["temperature:102"] = map[string]any{"id": 102, "tC": nil, "tF": nil, "errors": []string{"read"}}
+		o["temperature:200"] = map[string]any{"id": 200, "tC": 30, "tF": 86}
+		o["sys"] = map[string]any{"mac": strings.ToUpper(MAC)}
 	case "switch":
 		o["switch:0"] = sw(0, 0)
 	case "switchbare":
