@@ -2,6 +2,7 @@
 """Disposable official-stock tenant API: host identity, external temperature and no writes."""
 from lab_api import *
 from temperature_access_gates import persist_access, missing_access_denied, wrong_digest_denied
+from temperature_binding_gates import bind_exact_six
 import re, subprocess, math
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux'
 project=os.environ['TP819_PROJECT']
@@ -92,18 +93,14 @@ for task,(port,mac) in profiles.items():
     aid=persist_access(api,tenant,plugin,'TP819-LAB-T220-'+task,'tp819-lab-t220-'+task+'-access',v)
     print('PASS T220',task,'temperature access exact persisted readback',flush=True)
     got=matched(records(v),mac);print('PASS T220',task,'exact external discovery',flush=True)
-    devices=[]
-    for slot,row in got.items():devices.append({'device_name':f'TP819-LAB-T220-{task}-{slot}','device_number':row['device_number'],'device_config_id':config,'protocol_config':row['protocol_config']})
-    result=api('POST','/api/v1/device/service/access/batch',tenant,{'service_access_id':aid,'device_list':devices})
-    rows=result if isinstance(result,list) else []
-    bound={}
-    for slot,row in got.items():
-        # Use named actual tenant API lookup (batch response may not include readable names).
-        name=f'TP819-LAB-T220-{task}-{slot}'
-        rr=api('GET','/api/v1/device/list',tenant,query={'name':name,'page':1,'page_size':10})['list']
-        dev=getid(next(r for r in rr if r.get('name')==name))
-        detail=api('GET','/api/v1/device/detail/'+dev,tenant);assert detail.get('device_number') and detail['device_number']!=row['device_number'] and json.loads(detail['protocol_config'])==json.loads(row['protocol_config'])
-        bound[slot]=dev
+    def gate(label,fn):
+        try: result=fn()
+        except (RuntimeError,TimeoutError,urllib.error.URLError,AssertionError,TypeError,KeyError,ValueError):
+            print('FAIL_GATE T220',task,label,flush=True)
+            raise
+        print('PASS T220',task,label,flush=True)
+        return result
+    bound=bind_exact_six(api,tenant,plugin,aid,config,task,got,gate)
     state[task]=(v,bound);assert len(set(bound.values()))==len(slots)
     print('PASS T220',task,'actual independent binding identities',flush=True)
 # Normal stock scope synchronization, no manual ACL or database change.
