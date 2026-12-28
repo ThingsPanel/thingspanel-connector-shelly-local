@@ -1,6 +1,6 @@
 # P045 控制升级候选（未发布）
 
-Base: 正式已审批 1.0.1 `e6aac8b4d46e82d8143cecf37a305630733cabab`，现有仓库复用，未创建新插件仓库；此次仅隔离本地工作树修改，正式镜像、版本、市场条目不变。
+Base: 正式已审批 1.0.1 `e6aac8b4d46e82d8143cecf37a305630733cabab`，现有仓库复用，未创建新插件仓库；此次在隔离工作树及草稿 PR #4 验证，正式镜像、版本、市场条目不变。
 
 ## 范围和依据
 - TP-819-v2 《开发任务书.md》《任务清单.json》P045：`charger/shelly` 免费开关插座；`meter/shelly-1pm`、`meter/shelly-pro-3em` 免费采集；`charger/shelly-topac` 收费候选暂不处理。EM、EM1、PM1、3EM、i3/i4 输入、Add-On 温度等仅计量/输入型组件不开放写入；不实现车辆充电器、卷帘、配置变更、计数清零、广播/全通道、任意 RPC、定时器或 toggle。
@@ -22,4 +22,8 @@ Base: 正式已审批 1.0.1 `e6aac8b4d46e82d8143cecf37a305630733cabab`，现有�
 - `TestStrictSwitchCommand`：非法键、数字/字符串代替布尔、重复键、越权设备 ID、其他方法均拒绝。
 - `TestScopedControlMQTTAndFreshAuthorization`：实际 loopback Mosquitto（合成 ACL）+ HTTP 模拟 ThingsPanel 授权服务 + Shelly Gen1 合成设备：实际设备编号、跨设备主题、遗留 retained、重复、无效参数、8 类实时授权变化、失败读回、重连、解绑；不执行真实设备命令。
 
-**验收状态：代码候选完成 / 模拟通过 / 实际原版 TP 1.4.10 控制闭环未验收 / 真机未验收 / 未发版。** 上架前需在独立 stock 平台完成有 `set_power` 命令物模型和 per-device CFG 真实 UI 绑定、授权禁用/解绑/换 token、平台结果码+实际 current/history 分别核验、双架构镜像、明确控制适用型号与监测-only 型号、封面图。不要将候选标为正式发布或宣称全型号可控。
+## 实际原版平台验收记录（技术候选）
+- [CI 52275722839 attempt 2](https://github.com/ThingsPanel/thingspanel-connector-shelly-local/actions/runs/52275722839) SUCCESS，精确 `f6f9047e88b85fe69841ba49e3b1a21fb5129bf6`；原版 TP 1.4.10 Linux AMD64，原官方签名目录与 Agent checksum 验证，候选用隔离测试目录、明确 CIDR、UID/GID 65534、最小权限。验收本机镜像 config SHA256 `0a4ce5ae088a2eeb2733e5c8752789138e419ca8e0ebfb0a629fee3c95ea06ac`，验收 artifact SHA256 `f28e7981c6ce4fb0ca33a0b819e433bff65b00e949a45f2a7664917c2e27e2ef`。该镜像为 CI 本机测试，不是 GHCR 发布镜像。
+- 7 个现有 profile 真实租户发现、绑定、当前数据、历史、在线和解绑 PASS。Gen1 PM 关/开及 Gen2 Switch 关/开均通过真实平台原生命令 API、持久化设备回执、独立合成设备状态变化及新鲜平台当前/历史；其他 binding opt-out、跨租户、撤销 per-device opt-in 均被拒，合成设备写入数不变。没有直接伪造 MQTT ACK；合成设备 API 仅使用授权隔离 HTTP，未做实际设备 HTTPS 或物理负载测试。早期失败与修复见 `ci/v1410/README.md`，不抹去历史。
+
+**验收状态：技术候选代码/模拟/实际 stock TP 1.4.10 合成控制闭环通过。** 1.0.2 包装候选的确切镜像及平台、双架构签名目录、真机、资源中心正式发版分别核验；正式上架前还须明确设备可控、仅监测型号和封面可用渠道。不能将候选标为正式发布或宣称全型号可控。

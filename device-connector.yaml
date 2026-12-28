@@ -2,11 +2,11 @@ apiVersion: device-connector/v1alpha1
 kind: DeviceConnectorManifest
 metadata:
   name: shelly-local
-  displayName: "Shelly Gen1/Gen2+ 本地采集（只读）"
+  displayName: "Shelly Gen1/Gen2+ 本地监测与授权开关控制（候选）"
   connectorKey: shelly-local
-  version: "1.0.0"
+  version: "1.0.2"
 spec:
-  image: registry.example.com/thingspanel/shelly-local:1.0.0
+  image: registry.example.com/thingspanel/shelly-local:1.0.2 # example only; replace with verified candidate/approved digest
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/shelly-local/"
@@ -18,7 +18,7 @@ spec:
     LOG_LEVEL: "info"
     SERVICE_SYNC_INTERVAL: "60s"
     # Operator must replace with actual approved device/API target CIDRs.
-    SHELLY_ALLOWED_CIDRS: "192.0.2.10/32"
+    SHELLY_ALLOWED_CIDRS: ""
   resources:
     cpuRequest: "100m"
     memoryRequest: "64Mi"

@@ -179,7 +179,10 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	}
 	var found []sdk.DiscoveredDevice
 	for _, s := range samples {
-		desc := "Shelly REST read-only"
+		desc := "Shelly REST monitoring-only component"
+		if strings.Contains(s.ID, "/relay:") || strings.Contains(s.ID, "/switch:") {
+			desc = "Shelly REST monitoring; control is supported-model/auth gated and off by default"
+		}
 		if s.Err != nil {
 			desc += "; mapping incomplete"
 		}

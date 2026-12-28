@@ -1,6 +1,6 @@
 {
   "id": "shelly-local",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "service",
   "description": "Shelly Gen1/Gen2 local monitoring and authorized relay control (isolated test candidate)",
   "image_id": "__IMAGE_ID__",

@@ -123,17 +123,27 @@ STAGE=official-agent-checksum
 printf '%s  %s\n' 'baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656' "$BASE/private/tp-agent-linux-amd64" | sha256sum -c --status
 chmod 700 "$BASE/private/tp-agent-linux-amd64"
 note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656 (release plugin-connectors-v1.0.2; architecture-specific binary, no embedded VCS revision)'
-# Build only a local image. No login, push, registry publication, or marketplace calls.
-step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p045:local" "$REPO"
-STAGE=image-policy
-IMAGE=$(docker image inspect "$TP819_PROJECT-p045:local" --format '{{.Id}}')
+# Test either locally built exact checked-out candidate or an already pushed immutable
+# AMD64 candidate ref verified by the separate packaging run. No image/market publication.
+if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" ]]; then
+  [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-shelly-local@sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
+  step pull-exact-control-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
+  STAGE=image-policy
+  IMAGE=$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')
+  [[ "$IMAGE" == "$TP819_CANDIDATE_CONFIG" ]]
+  note "PASS immutable published control candidate $TP819_CANDIDATE_REF exact config $IMAGE (test-only)"
+else
+  step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p045:local" "$REPO"
+  STAGE=image-policy
+  IMAGE=$(docker image inspect "$TP819_PROJECT-p045:local" --format '{{.Id}}')
+fi
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
 x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
 c=x['Config']; assert c['User']=='65534:65534' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PY
-note "PASS local image $IMAGE linux/amd64 UID:GID 65534:65534; no labels/volumes/onbuild"
+note "PASS tested image $IMAGE linux/amd64 UID:GID 65534:65534; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
@@ -160,7 +170,7 @@ python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
 step running-stock-image-policy python3 "$CI/verify_running_policy.py" "$IMAGE"
-note 'PASS actual Agent activated exact locally built candidate image, UID/GID, read-only rootfs, caps, explicit CIDR'
+note 'PASS actual Agent activated exact tested candidate image, UID/GID, read-only rootfs, caps, explicit CIDR'
 step actual-tenant-discovery-bind python3 "$CI/p045_bind.py"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
 STAGE=actual-readback-baseline

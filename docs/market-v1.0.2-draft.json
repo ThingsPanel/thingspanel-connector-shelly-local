@@ -1,0 +1,14 @@
+{
+  "status": "draft_only_not_submittable_until_verified_digest_and_immutable_docs",
+  "plugin_id": "shelly-local",
+  "version": "1.0.2",
+  "name": "Shelly 本地组件监测与授权开关控制",
+  "summary": "Shelly Gen1/Gen2+ 原生本地 REST 多组件采集，包括功率、电量、分相计量与开关状态；明确支持的继电器/插座可按设备授权开/关，默认关闭，独立读取实际状态确认回执。计量专用组件仅监测，收费候选 Shelly Top AC 排除。ThingsPanel 1.4.10 原版 Linux AMD64 已完成合成 Gen1 PM、Gen2 Switch 原生命令与独立当前/历史读回验收，真机未验。",
+  "category": "device",
+  "repository_url": "https://github.com/ThingsPanel/thingspanel-connector-shelly-local",
+  "documentation_url": null,
+  "image": null,
+  "architectures": ["amd64", "arm64"],
+  "license": "Apache-2.0",
+  "changelog": "1.0.2 免费增量：原监测保留，支持明确授权的开关/插座开启和关闭，默认按设备禁用控制。精确 QoS1 MQTT 订阅、实时重新检查租户设备绑定和授权、命令回执与真实读回分离。保留计量专用组件只监测；不支持收费 Top AC、任意调用、全通道、卷帘、配置或计数清零。"
+}
