@@ -18,13 +18,17 @@ const MAC = "aabbccddeeff"
 const Nonce = "fixtureNonce0123"
 
 type Device struct {
-	InputLab bool
-	inputLab labInputState
-	Mode     string
-	Model    string
-	IDPrefix string
-	Fault    atomic.Int64
-	Requests atomic.Int64
+	InputLab                 bool
+	TemperatureLab           bool
+	TemperatureMAC           string
+	TemperatureReads         atomic.Int64
+	TemperatureWriteAttempts atomic.Int64
+	inputLab                 labInputState
+	Mode                     string
+	Model                    string
+	IDPrefix                 string
+	Fault                    atomic.Int64
+	Requests                 atomic.Int64
 	// Explicitly enabled only in the disposable CI synthetic device.
 	ControlLab    bool
 	OutputOff     atomic.Bool
@@ -85,12 +89,16 @@ func (d *Device) identity() (map[string]any, string, bool) {
 		if d.IDPrefix == "" {
 			prefix = "shellyplus1pm"
 		}
-		id := prefix + "-" + MAC
+		mac := MAC
+		if d.TemperatureLab {
+			mac = d.TemperatureMAC
+		}
+		id := prefix + "-" + mac
 		model := d.Model
 		if model == "" {
 			model = map[string]string{"shellyplus1": "SNSW-001X16EU", "shellyplus1pm": "SNSW-001P16EU", "shellyplus2pm": "SNSW-002P16EU"}[prefix]
 		}
-		return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": model, "gen": 2, "auth_en": true, "auth_domain": id}, id, false
+		return map[string]any{"mac": strings.ToUpper(mac), "id": id, "model": model, "gen": 2, "auth_en": true, "auth_domain": id}, id, false
 	}
 	id := prefix + "-" + MAC
 	return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": "fixture-" + prefix, "gen": 2, "auth_en": true}, id, false
@@ -149,6 +157,12 @@ func (d *Device) state() map[string]any {
 		o["temperature:102"] = map[string]any{"id": 102, "tC": nil, "tF": nil, "errors": []string{"read"}}
 		o["temperature:200"] = map[string]any{"id": 200, "tC": 30, "tF": 86}
 		o["sys"] = map[string]any{"mac": strings.ToUpper(MAC)}
+		if d.TemperatureLab {
+			o["sys"] = map[string]any{"mac": strings.ToUpper(d.TemperatureMAC)}
+			o["temperature:103"] = map[string]any{"id": 103, "tC": 85, "tF": 185}
+			o["temperature:104"] = map[string]any{"id": 104, "tC": 22, "tF": 20}
+			o["temperature:105"] = map[string]any{"id": 106, "tC": 22, "tF": 71.6}
+		}
 	case "switch":
 		o["switch:0"] = sw(0, 0)
 		o["switch:0"].(map[string]any)["output"] = !d.OutputOff.Load()
@@ -176,6 +190,17 @@ func (d *Device) state() map[string]any {
 }
 func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.Requests.Add(1)
+	if d.TemperatureLab {
+		if r.Method == http.MethodGet && r.URL.Path == "/__lab/temperature-observation" && r.URL.RawQuery == "" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"reads": d.TemperatureReads.Load(), "writes": d.TemperatureWriteAttempts.Load()})
+			return
+		}
+		if r.Method != http.MethodGet || (r.URL.Path != "/shelly" && r.URL.Path != "/rpc/Shelly.GetStatus") || r.URL.RawQuery != "" {
+			d.TemperatureWriteAttempts.Add(1)
+			w.WriteHeader(405)
+			return
+		}
+	}
 	if d.InputLab && d.handleInputLab(w, r) {
 		return
 	}
@@ -299,7 +324,9 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		state["mac"] = "000000000000"
 		state["sys"] = map[string]any{"mac": "000000000000"}
 	}
-	if err := json.NewEncoder(w).Encode(state); err == nil && d.InputLab {
+	if err := json.NewEncoder(w).Encode(state); err == nil && d.TemperatureLab {
+		d.TemperatureReads.Add(1)
+	} else if err == nil && d.InputLab {
 		// Only a completed authenticated status response, never an extra
 		// observer GET or challenge, counts toward these isolated harness gates.
 		if d.Mode == "gen1i3" && f == 0 {

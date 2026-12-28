@@ -157,7 +157,7 @@ step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BA
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./cmd/mock-service' _ "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 -e MOCK_INPUT_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" -e MOCK_HOST=0.0.0.0 -e MOCK_CONTROL_LAB=1 -e MOCK_INPUT_LAB=1 -e MOCK_TEMPERATURE_LAB=1 --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -210,6 +210,14 @@ if ((event_rc)); then
   exit "$event_rc"
 fi
 note 'PASS actual-native-input-events'
+STAGE=actual-t220-temperature
+set +e
+python3 "$CI/temperature_readback.py" > "$BASE/private/temperature.log" 2>&1
+temp_rc=$?
+set -e
+grep -E '^(PASS|FAIL_GATE) T220 (plus1|plus1pm|plus2pm) (wrong Digest denied|default mode excludes external sensors|exact external discovery|actual independent binding identities|all bound discovery|10[01] (exact current|exact history|online)|two independent polls|null error 85C unit and id mismatch no telemetry|sensor command denied|foreign access denied|all unbound discovery|zero upstream mutation or attempt)$|^PASS T220 all three exact host native telemetry acceptance gates$' "$BASE/private/temperature.log" >> "$E" || true
+if ((temp_rc)); then exit "$temp_rc"; fi
+note 'PASS actual-t220-temperature'
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
@@ -219,4 +227,4 @@ grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|
 if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS eleven fixture profiles (seven base + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 passive input states/events durable real persistence only); physical hardware and formal release NOT tested'
+note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 passive input states/events durable real persistence only; T220 all three exact synthetic temperature hosts); physical hardware and formal release NOT tested'
