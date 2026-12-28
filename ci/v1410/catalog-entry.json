@@ -1,8 +1,8 @@
 {
   "id": "shelly-local",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "kind": "service",
-  "description": "Shelly Gen1/Gen2 local monitoring and authorized relay control (isolated test candidate)",
+  "description": "Shelly local monitoring, scoped relay control and passive authorized i3/i4 input events (isolated candidate)",
   "image_id": "__IMAGE_ID__",
   "image_platform": "linux/amd64",
   "entrypoint": "/app",
@@ -11,7 +11,8 @@
     "CONNECTOR_SERVICE_IDENTIFIER=shelly-local",
     "THINGSPANEL_BACKEND_URL=http://backend:9999",
     "CONNECTOR_INSTANCE_ID=shelly-local-lab-1",
-    "TP_MQTT_BROKER=tcp://mosquitto:1883"
+    "TP_MQTT_BROKER=tcp://mosquitto:1883",
+    "SERVICE_SYNC_INTERVAL=10s"
   ],
   "health": {
     "port": 9001,
@@ -24,7 +25,7 @@
     "service_plugin": {
       "name": "shelly-local",
       "service_type": 2,
-      "description": "Shelly Gen1/Gen2 local monitoring and authorized relay control (isolated test candidate)",
+      "description": "Shelly local monitoring, scoped relay control and passive authorized i3/i4 input events (isolated candidate)",
       "config": {
         "sub_topic_prefix": "plugin/shelly-local/",
         "http_address": "{alias}:{http_port}"

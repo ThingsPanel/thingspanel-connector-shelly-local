@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 const Password = "lab-shelly-password"
@@ -17,15 +18,21 @@ const MAC = "aabbccddeeff"
 const Nonce = "fixtureNonce0123"
 
 type Device struct {
+	InputLab bool
+	inputLab labInputState
 	Mode     string
 	Model    string
 	IDPrefix string
 	Fault    atomic.Int64
 	Requests atomic.Int64
 	// Explicitly enabled only in the disposable CI synthetic device.
-	ControlLab bool
-	OutputOff  atomic.Bool
-	Writes     atomic.Int64
+	ControlLab    bool
+	OutputOff     atomic.Bool
+	Writes        atomic.Int64
+	InputCount    atomic.Int64
+	InputCode     atomic.Value
+	ButtonMode    atomic.Bool
+	DisabledInput atomic.Bool
 }
 
 func hash(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
@@ -48,6 +55,14 @@ func validDigest(s, realm, path string) bool {
 	return f["realm"] == realm && f["username"] == "admin" && f["nonce"] == Nonce && f["uri"] == path && f["nc"] == "00000001" && f["qop"] == "auth" && f["algorithm"] == "SHA-256" && f["cnonce"] != "" && f["response"] == expected
 }
 func (d *Device) identity() (map[string]any, string, bool) {
+	if d.Mode == "gen1i3" {
+		return map[string]any{"mac": "AABBCCDDEE01", "type": "SHIX3-1", "auth": true}, "", true
+	}
+	if d.Mode == "plusi4" || d.Mode == "plusi4dc" || d.Mode == "i4g3" {
+		vals := map[string][]any{"plusi4": {"shellyplusi4", "SNSN-0024X", "aabbccddee02", 2}, "plusi4dc": {"shellyplusi4dc", "SNSN-0D24X", "aabbccddee03", 2}, "i4g3": {"shellyi4g3", "S3SN-0024X", "aabbccddee04", 3}}[d.Mode]
+		id := vals[0].(string) + "-" + vals[2].(string)
+		return map[string]any{"mac": strings.ToUpper(vals[2].(string)), "id": id, "model": vals[1], "gen": vals[3], "auth_en": true}, id, false
+	}
 	if strings.HasPrefix(d.Mode, "gen1") {
 		model := d.Model
 		if model == "" {
@@ -78,6 +93,31 @@ func sw(i int, p float64) map[string]any {
 func (d *Device) state() map[string]any {
 	o := map[string]any{}
 	switch d.Mode {
+	case "gen1i3":
+		if d.InputLab {
+			d.inputLab.mu.Lock()
+			defer d.inputLab.mu.Unlock()
+		}
+		code, _ := d.InputCode.Load().(string)
+		if d.InputLab && time.Now().UnixMilli()-d.inputLab.lastEventAt.Load() > 5000 {
+			code = ""
+		}
+		o["mac"] = "AABBCCDDEE01"
+		o["uptime"] = 100
+		if d.InputLab {
+			o["uptime"] = time.Now().Unix() - d.inputLab.startedAt
+		}
+		o["inputs"] = []any{map[string]any{"input": 0, "event": code, "event_cnt": d.InputCount.Load()}, map[string]any{"input": 1, "event": "", "event_cnt": 0}, map[string]any{"input": 0, "event": "", "event_cnt": 0}}
+	case "plusi4", "plusi4dc", "i4g3":
+		info, _, _ := d.identity()
+		o["sys"] = map[string]any{"mac": info["mac"], "unixtime": time.Now().Unix()}
+		for i := 0; i < 4; i++ {
+			var v any = i%2 == 1
+			if i == 0 && (d.ButtonMode.Load() || d.DisabledInput.Load()) {
+				v = nil
+			}
+			o[fmt.Sprintf("input:%d", i)] = map[string]any{"id": i, "state": v}
+		}
 	case "gen1relay":
 		o["relays"] = []any{map[string]any{"ison": false}}
 		o["meters"] = []any{meter(0, 0)}
@@ -117,6 +157,9 @@ func (d *Device) state() map[string]any {
 }
 func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.Requests.Add(1)
+	if d.InputLab && d.handleInputLab(w, r) {
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.WriteHeader(405)
 		return
@@ -167,7 +210,8 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.URL.RawQuery != "" {
+	isInputConfig := (d.Mode == "plusi4" || d.Mode == "plusi4dc" || d.Mode == "i4g3") && r.URL.Path == "/rpc/Input.GetConfig" && regexp.MustCompile(`^id=[0-3]$`).MatchString(r.URL.RawQuery)
+	if r.URL.RawQuery != "" && !isInputConfig {
 		w.WriteHeader(405)
 		return
 	}
@@ -190,15 +234,28 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if r.URL.Path != "/rpc/Shelly.GetStatus" {
+		if r.URL.Path != "/rpc/Shelly.GetStatus" && !isInputConfig {
 			w.WriteHeader(404)
 			return
 		}
-		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.Path) {
+		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.RequestURI()) {
 			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, Nonce))
 			w.WriteHeader(401)
 			return
 		}
+	}
+	if isInputConfig {
+		i := int(r.URL.RawQuery[3] - '0')
+		mode := "switch"
+		enabled := true
+		if i == 0 && d.ButtonMode.Load() {
+			mode = "button"
+		}
+		if i == 0 && d.DisabledInput.Load() {
+			enabled = false
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": i, "type": mode, "enable": enabled})
+		return
 	}
 	f := d.Fault.Load()
 	if f == 1 {
@@ -223,5 +280,18 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		state["mac"] = "000000000000"
 		state["sys"] = map[string]any{"mac": "000000000000"}
 	}
-	_ = json.NewEncoder(w).Encode(state)
+	if err := json.NewEncoder(w).Encode(state); err == nil && d.InputLab {
+		// Only a completed authenticated status response, never an extra
+		// observer GET or challenge, counts toward these isolated harness gates.
+		if d.Mode == "gen1i3" && f == 0 {
+			row := state["inputs"].([]any)[0].(map[string]any)
+			count := row["event_cnt"].(int64)
+			d.inputLab.lastReportedCounter.Store(count)
+			if row["event"] == "S" {
+				d.inputLab.liveStatusReads.Add(1)
+			}
+		}
+		d.inputLab.lastStatusAt.Store(time.Now().UnixMilli())
+		d.inputLab.statusReads.Add(1)
+	}
 }

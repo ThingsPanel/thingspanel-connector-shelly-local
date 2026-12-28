@@ -7,3 +7,7 @@ The ThingsPanel-owned free P045 first-party material is granted Apache-2.0, see 
 SDK v1.1.0 rights owner grant in official public PR #1 (b9d144ebf337200717dd606f10512f69ebc5607b,
 open) covers exact prior v1.1.0; see licenses/sdk-LICENSE_SCOPE.md and sdk-APACHE-2.0.txt.
 Third-party dependencies retain their own licenses and notices in licenses/.
+
+T030 scoped free input-only extension: first-party Apache-2.0; manufacturer API facts and fixed MIT upstream templates referenced only. See docs/T030-input-readonly.md.
+
+T030 input-event extension independently implements manufacturer-documented state, counters and passive RPC WebSocket observations; no vendor code or firmware copied. Uses already pinned Gorilla WebSocket v1.5.3, original notice retained.

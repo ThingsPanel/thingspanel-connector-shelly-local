@@ -173,13 +173,16 @@ func TestDigestStrictAndFaults(t *testing.T) {
 	}
 }
 func discover(t *testing.T, h *handler, v map[string]any, component string) sdk.DiscoveredDevice {
+	return discoverMAC(t, h, v, fixture.MAC, component)
+}
+func discoverMAC(t *testing.T, h *handler, v map[string]any, mac, component string) sdk.DiscoveredDevice {
 	t.Helper()
 	res, e := h.ListDevices(context.Background(), sdk.DeviceListRequest{Voucher: marshal(v), Page: 1, PageSize: 100})
 	if e != nil {
 		t.Fatal(e)
 	}
 	for _, d := range res.List {
-		if strings.Contains(d.ProtocolConfig, fixture.MAC+"/"+component) {
+		if strings.Contains(d.ProtocolConfig, mac+"/"+component) {
 			return d
 		}
 	}

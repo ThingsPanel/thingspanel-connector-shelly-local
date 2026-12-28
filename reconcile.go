@@ -28,6 +28,7 @@ func startReconciliation(ctx context.Context, platform *sdk.PlatformClient, h *h
 	for {
 		if err := reconcileOnce(ctx, platform, h); err != nil {
 			h.disableControl()
+			h.disableInputEvents()
 			if sdk.IsAuthFailure(err) {
 				slog.Error("reconciliation stopped: managed runtime identity rejected")
 				h.clearBindings()
@@ -56,6 +57,14 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 		}
 	}
 	seen := map[string]bool{}
+	inputRowCount := map[string]int{}
+	for _, access := range accesses {
+		for _, item := range asList(access["devices"]) {
+			if id := value(asMap(item), "id"); id != "" {
+				inputRowCount[id]++
+			}
+		}
+	}
 	current, tokens := h.snapshot()
 	for _, access := range accesses {
 		voucher := parseMap(access["voucher"])
@@ -71,12 +80,16 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 			}
 			cfg := clone(voucher)
 			delete(cfg, "control_enabled")
+			delete(cfg, "input_events_enabled")
 			protocol := parseMap(dev["protocol_config"])
 			// Device protocol JSON supplies identity and explicit per-asset control opt-in; credentials and site origin remain in tenant voucher.
 			cfg["remote_id"] = protocol["remote_id"]
 			cfg["device_number"] = protocol["device_number"]
 			if protocol["control_enabled"] == true {
 				cfg["control_enabled"] = true
+			}
+			if protocol["input_events_enabled"] == true {
+				cfg["input_events_enabled"] = true
 			}
 			deviceVoucher := parseMap(dev["voucher"])
 			token, _ := deviceVoucher["username"].(string)
@@ -92,6 +105,11 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 				continue
 			}
 			h.applyControlEntitlement(id, dev, cfg, token)
+			if inputRowCount[id] == 1 {
+				h.applyInputEntitlement(id, dev, cfg, token)
+			} else {
+				h.applyInputEntitlement(id, nil, cfg, token)
+			}
 			seen[id] = true
 		}
 	}

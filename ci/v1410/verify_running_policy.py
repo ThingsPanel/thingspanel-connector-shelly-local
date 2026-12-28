@@ -17,3 +17,5 @@ hc=x['HostConfig']
 assert hc['ReadonlyRootfs'] is True and 'ALL' in hc['CapDrop']
 assert any(o in ('no-new-privileges','no-new-privileges:true','no-new-privileges=true') for o in hc['SecurityOpt'])
 assert [x for x in x['Config']['Env'] if x.startswith('SHELLY_ALLOWED_CIDRS=')]==['SHELLY_ALLOWED_CIDRS=172.31.219.240/32']
+
+assert [v for v in x['Config']['Env'] if v.startswith('SERVICE_SYNC_INTERVAL=')]==['SERVICE_SYNC_INTERVAL=10s']

@@ -14,6 +14,7 @@ assert 'base_url' in json.dumps(form) and 'password' in json.dumps(form), 'actua
 print('Platform service plugin registry & voucher form OK')
 control_profiles={'gen1pm','switch'}
 command_profiles=control_profiles|{'multi'}
+input_profiles={'gen1i3','plusi4','plusi4dc','i4g3'}
 root=pathlib.Path(__file__).resolve().parent
 statefile='p045-bound-ids.json'
 try: state=read_private(statefile)
@@ -21,6 +22,10 @@ except FileNotFoundError: state={}
 def persist(task,values):
     state.setdefault(task,{}).update(values);save_private(statefile,state)
 profiles={
+  'gen1i3':(18091,'input:0',3,{'input_state':0,'input_event_count':10}),
+  'plusi4':(18092,'input:0',4,{'input_enabled':True,'input_mode_button':True}),
+  'plusi4dc':(18093,'input:0',4,{'input_enabled':False,'input_mode_button':True}),
+  'i4g3':(18094,'input:3',4,{'input_state':1,'input_enabled':True,'input_mode_button':False}),
   'gen1pm':(18081,'relay:0',1,{'output':1,'active_power':0,'energy_abs':1}),
   'gen1em':(18082,'emeter:0',2,{'active_power':-80,'energy_import':1.234,'energy_returned':.5,'voltage':231}),
   'switch':(18083,'switch:0',1,{'output':1,'active_power':0,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
@@ -30,7 +35,7 @@ profiles={
   'multi':(18088,'switch:3',4,{'output':1,'active_power':3,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
 }
 def unit(key):
-    if key=='output': return ''
+    if key in ('output','input_state','input_event_count','input_enabled','input_mode_button'): return ''
     if key.endswith('active_power'): return 'W'
     if 'energy' in key: return 'kWh'
     if key.endswith('voltage'): return 'V'
@@ -49,7 +54,7 @@ for task,(port,component,count,expected) in profiles.items():
     discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
     records=discovered.get('list',[]) if isinstance(discovered,dict) else []
     assert len(records)==count,(task,'actual device discovery count mismatch')
-    expected_remote='aabbccddeeff/'+component
+    expected_remote={'gen1i3':'aabbccddee01','plusi4':'aabbccddee02','plusi4dc':'aabbccddee03','i4g3':'aabbccddee04'}.get(task,'aabbccddeeff')+'/'+component
     hits=[r for r in records if json.loads(r['protocol_config']).get('remote_id')==expected_remote]
     assert len(hits)==1 and len(set(r.get('device_number') for r in records))==count
     device=hits[0]
@@ -67,8 +72,19 @@ for task,(port,component,count,expected) in profiles.items():
             tid=hits[0]['id']
         persist(task,{'template_id':tid})
         for key in expected:
-            field={'data_identifier':key,'data_name':key,'unit':unit(key),'data_type':'Number','read_write_flag':'R','description':''}
+            field={'data_identifier':key,'data_name':key,'unit':unit(key),'data_type':'Boolean' if isinstance(expected[key],bool) else 'Number','read_write_flag':'R','description':''}
             api('POST','/api/v1/device/model/telemetry',tenant,{**field,'device_template_id':tid})
+        if task in input_profiles:
+            names=('single_push','double_push','triple_push','long_push','short_long_push','long_short_push') if task=='gen1i3' else ('btn_down','btn_up','single_push','double_push','triple_push','long_push')
+            definitions=[('channel','Number'),('observed_at','String')]
+            definitions+= [('counter','Number'),('event_code','String'),('unobserved_before','Number')] if task=='gen1i3' else [('source_timestamp','Number')]
+            for name in names:
+                params=json.dumps([{'data_identifier':k,'data_name':k,'param_type':typ,'data_type':typ} for k,typ in definitions],separators=(',',':'))
+                api('POST','/api/v1/device/model/events',tenant,{'device_template_id':tid,'data_name':'Input '+name,'data_identifier':'input_'+name,'params':params,'description':'Actual synthetic device observation; not command'})
+            entries=api('GET','/api/v1/device/model/events',tenant,query={'device_template_id':tid,'page':1,'page_size':50})
+            records=entries.get('list',[]) if isinstance(entries,dict) else entries
+            assert {r['data_identifier'] for r in records}=={'input_'+name for name in names}
+            print('PASS',task,'actual tenant model event definitions',flush=True)
         if task in command_profiles:
             params=json.dumps([{'data_identifier':'value','data_name':'Power','param_type':'Boolean','data_type':'Boolean'}],separators=(',',':'))
             api('POST','/api/v1/device/model/commands',tenant,{'device_template_id':tid,'data_name':'Set power','data_identifier':'set_power','params':params,'description':'Synthetic authorized switch fixture only'})
@@ -82,6 +98,7 @@ for task,(port,component,count,expected) in profiles.items():
     if not current.get('device_id'):
         binding_protocol=dict(identity)
         if task in command_profiles:binding_protocol['control_enabled']=task in control_profiles
+        if task in input_profiles:binding_protocol['input_events_enabled']=False
         result=api('POST','/api/v1/device/service/access/batch',tenant,{'service_access_id':current['access_id'],'device_list':[{'device_name':'TP819-LAB-'+task,'device_number':device['device_number'],'device_config_id':current['config_id'],'protocol_config':json.dumps(binding_protocol,separators=(',',':'))}]})
         # API returns device rows; save only IDs, never vouchers.
         if isinstance(result,list) and len(result)==1:d=result[0]

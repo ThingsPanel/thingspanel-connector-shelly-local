@@ -47,7 +47,7 @@ func localControlBroker(t *testing.T) string {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "mosquitto.conf")
 	acl := filepath.Join(dir, "broker.acl")
-	content := "user platform-publisher\ntopic write plugin/shelly-local/devices/command/+/+\ntopic read devices/command/response/+\ntopic read devices/telemetry\nuser token-a\ntopic read plugin/shelly-local/devices/command/actual-a/+\ntopic write devices/command/response/+\ntopic write devices/telemetry\ntopic write devices/status/platform-a\n"
+	content := "user platform-publisher\ntopic write plugin/shelly-local/devices/command/+/+\ntopic read devices/command/response/+\ntopic read devices/telemetry\ntopic read devices/event/+\nuser token-a\ntopic read plugin/shelly-local/devices/command/actual-a/+\ntopic write devices/command/response/+\ntopic write devices/telemetry\ntopic write devices/status/platform-a\ntopic write devices/event/+\n"
 	if e = os.WriteFile(acl, []byte(content), 0600); e != nil {
 		t.Fatal(e)
 	}

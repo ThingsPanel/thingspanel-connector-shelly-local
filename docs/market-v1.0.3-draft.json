@@ -1,0 +1,17 @@
+{
+  "status": "draft_only_not_submittable_until_verified_digest_and_immutable_docs",
+  "plugin_id": "shelly-local",
+  "version": "1.0.3",
+  "name": "Shelly 本地监测、授权开关控制与输入事件",
+  "summary": "免费 P045 保留原有功率、电量、分相计量和已授权继电器/插座单通道开关控制，默认关闭控制。新增 T030 确切 i3 SHIX3-1、Plus i4 SNSN-0024X、Plus i4 DC SNSN-0D24X、i4 Gen3 S3SN-0024X 输入状态和按资产默认关闭的授权被动设备事件。Gen1 轮询尽力观察非无损；Gen2/3 认证通知、去重、限流和授权撤销，输入硬件没有自身继电器。原版 ThingsPanel 1.4.10 Linux AMD64 合成设备监测、控制、事件真实持久化验收通过；历史事件租户查询 API/UI 未提供，真机及最终镜像未验。计量组件不虚构控制，收费 Top AC 和未核权型号排除。",
+  "category": "device",
+  "repository_url": "https://github.com/ThingsPanel/thingspanel-connector-shelly-local",
+  "documentation_url": null,
+  "image": null,
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "license": "Apache-2.0",
+  "changelog": "1.0.3 候选免费增量：四款明确输入型号的状态、有效计数/模式字段及认证被动原生事件；按设备默认关闭、不主动触发、错源/重复/撤销拒绝。原1.0.2控制/监测范围保留。源候选合成平台存储及去重通过，不是确切正式1.0.3镜像/真实设备验收。历史事件浏览需后端/API/UI另行交付。"
+}
