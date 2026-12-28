@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disposable official-stock tenant API: host identity, external temperature and no writes."""
 from lab_api import *
+from temperature_access_gates import persist_access, missing_access_denied, wrong_digest_denied
 import re, subprocess, math
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux'
 project=os.environ['TP819_PROJECT']
@@ -14,7 +15,7 @@ slots=set(range(100,106)); valid={100:(-7.5,18.5),101:(0,32)}
 def observer(task):
     port,_=profiles[task]
     r=json.loads(subprocess.check_output(['docker','exec',project+'-simulator','wget','-qO-',f'http://127.0.0.1:{port}/__lab/temperature-observation'],stderr=subprocess.DEVNULL,timeout=10))
-    assert set(r)=={'reads','writes'} and all(type(v) is int and v>=0 for v in r.values())
+    assert set(r)=={'reads','writes','challenges','rejected'} and all(type(v) is int and v>=0 for v in r.values())
     return r
 
 def wait(task,gate,fn,seconds=150):
@@ -77,11 +78,19 @@ for task,(port,mac) in profiles.items():
     cfg={'base_url':f'http://172.31.219.240:{port}','username':'admin','password':'lab-shelly-password','interval_seconds':10,'timeout_seconds':8,'temperature_addon':True}
     v=json.dumps(cfg,separators=(',',':'))
     bad=json.dumps({**cfg,'password':'fixture-wrong-password'},separators=(',',':'))
-    refuse(lambda:records(bad));print('PASS T220',task,'wrong Digest denied',flush=True)
+    missing_access_denied(refuse,lambda:records(bad),lambda:observer(task))
+    print('PASS T220',task,'unpersisted access denied without upstream request',flush=True)
+    persist_access(api,tenant,plugin,'TP819-LAB-T220-'+task+'-bad','tp819-lab-t220-'+task+'-bad-access',bad)
+    print('PASS T220',task,'wrong Digest access exact persisted readback',flush=True)
+    wrong_digest_denied(refuse,lambda:records(bad),lambda:observer(task))
+    print('PASS T220',task,'actual wrong Digest challenged and rejected without read or mutation',flush=True)
     ordinary=json.dumps({**cfg,'temperature_addon':False},separators=(',',':'))
+    persist_access(api,tenant,plugin,'TP819-LAB-T220-'+task+'-ordinary','tp819-lab-t220-'+task+'-ordinary-access',ordinary)
+    print('PASS T220',task,'ordinary access exact persisted readback',flush=True)
     old=records(ordinary);assert len(old)==1 and json.loads(old[0]['protocol_config'])['remote_id']==mac+'/switch:0'
     print('PASS T220',task,'default mode excludes external sensors',flush=True)
-    aid=getid(api('POST','/api/v1/service/access',tenant,{'name':'TP819-LAB-T220-'+task,'service_plugin_id':plugin,'voucher':v},headers={'Idempotency-Key':'tp819-lab-t220-'+task+'-access'}))
+    aid=persist_access(api,tenant,plugin,'TP819-LAB-T220-'+task,'tp819-lab-t220-'+task+'-access',v)
+    print('PASS T220',task,'temperature access exact persisted readback',flush=True)
     got=matched(records(v),mac);print('PASS T220',task,'exact external discovery',flush=True)
     devices=[]
     for slot,row in got.items():devices.append({'device_name':f'TP819-LAB-T220-{task}-{slot}','device_number':row['device_number'],'device_config_id':config,'protocol_config':row['protocol_config']})

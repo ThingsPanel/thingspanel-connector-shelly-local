@@ -250,3 +250,25 @@ func TestT220InputEventIsolation(t *testing.T) {
 		t.Fatal("existing T030 regression")
 	}
 }
+
+func TestT220LabDistinguishesDigestRefusalFromRead(t *testing.T) {
+	d := &fixture.Device{Mode: "temperature-addon", IDPrefix: "shellyplus1", TemperatureLab: true, TemperatureMAC: "aabbccddee05"}
+	srv := httptest.NewServer(d)
+	defer srv.Close()
+	c := conf(t, srv.URL)
+	c.TemperatureAddon = true
+	c.Password = "wrong-synthetic-password"
+	if got, err := poll(context.Background(), c, client(c), time.Now()); err == nil || len(got) != 0 {
+		t.Fatal("invalid Digest unexpectedly read")
+	}
+	if d.TemperatureChallenges.Load() != 1 || d.TemperatureRejected.Load() != 1 || d.TemperatureReads.Load() != 0 || d.TemperatureWriteAttempts.Load() != 0 {
+		t.Fatal("wrong Digest counter gate")
+	}
+	c.Password = fixture.Password
+	if got, err := poll(context.Background(), c, client(c), time.Now()); err != nil || len(got) != 6 {
+		t.Fatal("authenticated fixture read failed", err)
+	}
+	if d.TemperatureChallenges.Load() != 2 || d.TemperatureRejected.Load() != 1 || d.TemperatureReads.Load() != 1 || d.TemperatureWriteAttempts.Load() != 0 {
+		t.Fatal("authenticated read counter gate")
+	}
+}

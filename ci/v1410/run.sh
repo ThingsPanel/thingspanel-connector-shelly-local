@@ -210,14 +210,6 @@ if ((event_rc)); then
   exit "$event_rc"
 fi
 note 'PASS actual-native-input-events'
-STAGE=actual-t220-temperature
-set +e
-python3 "$CI/temperature_readback.py" > "$BASE/private/temperature.log" 2>&1
-temp_rc=$?
-set -e
-grep -E '^(PASS|FAIL_GATE) T220 (plus1|plus1pm|plus2pm) (wrong Digest denied|default mode excludes external sensors|exact external discovery|actual independent binding identities|all bound discovery|10[01] (exact current|exact history|online)|two independent polls|null error 85C unit and id mismatch no telemetry|sensor command denied|foreign access denied|all unbound discovery|zero upstream mutation or attempt)$|^PASS T220 all three exact host native telemetry acceptance gates$' "$BASE/private/temperature.log" >> "$E" || true
-if ((temp_rc)); then exit "$temp_rc"; fi
-note 'PASS actual-t220-temperature'
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
@@ -227,4 +219,12 @@ grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|
 if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS eleven fixture profiles (seven base + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
+STAGE=actual-t220-temperature
+set +e
+python3 "$CI/temperature_readback.py" > "$BASE/private/temperature.log" 2>&1
+temp_rc=$?
+set -e
+grep -E '^(PASS|FAIL_GATE) T220 (plus1|plus1pm|plus2pm) (unpersisted access denied without upstream request|wrong Digest access exact persisted readback|actual wrong Digest challenged and rejected without read or mutation|ordinary access exact persisted readback|temperature access exact persisted readback|default mode excludes external sensors|exact external discovery|actual independent binding identities|all bound discovery|10[01] (exact current|exact history|online)|two independent polls|null error 85C unit and id mismatch no telemetry|sensor command denied|foreign access denied|all unbound discovery|zero upstream mutation or attempt)$|^PASS T220 all three exact host native telemetry acceptance gates$' "$BASE/private/temperature.log" >> "$E" || true
+if ((temp_rc)); then exit "$temp_rc"; fi
+note 'PASS actual-t220-temperature'
 note 'PASS PLATFORM ACCEPTANCE (synthetic-device monitoring and scoped switch control; T030 passive input states/events durable real persistence only; T220 all three exact synthetic temperature hosts); physical hardware and formal release NOT tested'

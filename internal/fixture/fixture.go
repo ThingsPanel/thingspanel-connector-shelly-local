@@ -22,6 +22,8 @@ type Device struct {
 	TemperatureLab           bool
 	TemperatureMAC           string
 	TemperatureReads         atomic.Int64
+	TemperatureChallenges    atomic.Int64
+	TemperatureRejected      atomic.Int64
 	TemperatureWriteAttempts atomic.Int64
 	inputLab                 labInputState
 	Mode                     string
@@ -192,7 +194,7 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.Requests.Add(1)
 	if d.TemperatureLab {
 		if r.Method == http.MethodGet && r.URL.Path == "/__lab/temperature-observation" && r.URL.RawQuery == "" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"reads": d.TemperatureReads.Load(), "writes": d.TemperatureWriteAttempts.Load()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"reads": d.TemperatureReads.Load(), "writes": d.TemperatureWriteAttempts.Load(), "challenges": d.TemperatureChallenges.Load(), "rejected": d.TemperatureRejected.Load()})
 			return
 		}
 		if r.Method != http.MethodGet || (r.URL.Path != "/shelly" && r.URL.Path != "/rpc/Shelly.GetStatus") || r.URL.RawQuery != "" {
@@ -283,6 +285,13 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !validDigest(r.Header.Get("Authorization"), realm, r.URL.RequestURI()) {
+			if d.TemperatureLab {
+				if r.Header.Get("Authorization") == "" {
+					d.TemperatureChallenges.Add(1)
+				} else {
+					d.TemperatureRejected.Add(1)
+				}
+			}
 			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, Nonce))
 			w.WriteHeader(401)
 			return
