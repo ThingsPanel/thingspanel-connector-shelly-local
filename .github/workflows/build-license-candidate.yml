@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   candidate:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/tp819/p045-shelly-control-stock-draft' || github.ref == 'refs/heads/tp819/t030-input-readonly')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/tp819/p045-shelly-control-stock-draft' || github.ref == 'refs/heads/tp819/t030-input-readonly' || github.ref == 'refs/heads/tp819/t220-temperature-readonly')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -29,6 +29,7 @@ jobs:
           case "$GITHUB_REF" in
             refs/heads/tp819/p045-shelly-control-stock-draft) VERSION=1.0.2; SLOT=v102 ;;
             refs/heads/tp819/t030-input-readonly) VERSION=1.0.3; SLOT=v103 ;;
+            refs/heads/tp819/t220-temperature-readonly) VERSION=1.0.4; SLOT=v104 ;;
             *) exit 1 ;;
           esac
           TAG="candidate-$VERSION-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

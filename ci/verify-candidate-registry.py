@@ -8,7 +8,7 @@ source=os.environ['GITHUB_SHA']
 digest=os.environ['DIGEST']
 tag=os.environ['CANDIDATE_TAG']
 version=os.environ.get('CANDIDATE_VERSION','1.0.2')
-assert version in ('1.0.2','1.0.3') and json.loads(pathlib.Path('ci/v1410/catalog-entry.json').read_text())['version']==version
+assert version in ('1.0.2','1.0.3','1.0.4') and json.loads(pathlib.Path('ci/v1410/catalog-entry.json').read_text())['version']==version
 expected_tag=f'{registry}:candidate-{version}-{source}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
 assert re.fullmatch(r'[0-9a-f]{40}',source) and re.fullmatch(r'sha256:[0-9a-f]{64}',digest) and tag==expected_tag
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==source
@@ -41,6 +41,7 @@ for arch in ('amd64','arm64'):
     cid=subprocess.check_output(['docker','create','--platform','linux/'+arch,child_ref],text=True).strip()
     assert re.fullmatch(r'[0-9a-f]{64}',cid)
     h={}
+    app_sha=None
     try:
         with tempfile.TemporaryDirectory() as dest:
             p=pathlib.Path(dest)
@@ -53,7 +54,17 @@ for arch in ('amd64','arm64'):
             expected=sorted(f.relative_to('licenses').as_posix() for f in pathlib.Path('licenses').rglob('*') if f.is_file())
             assert actual==expected
             for f in expected:assert (p/'third'/f).read_bytes()==(pathlib.Path('licenses')/f).read_bytes()
+            if version=='1.0.4':
+                # Inspect the actual image file without running the connector.
+                subprocess.run(['docker','cp',cid+':/app',str(p/'app')],check=True)
+                app=(p/'app').read_bytes()
+                assert app[:6]==b'\x7fELF\x02\x01' and int.from_bytes(app[18:20],'little')=={'amd64':62,'arm64':183}[arch]
+                # The production Go target must not include synthetic credential or observer markers.
+                for marker in (b'lab-shelly-password',b'fixtureNonce0123',b'/__lab/temperature-observation',b'MOCK_TEMPERATURE_LAB'):
+                    assert marker not in app,'synthetic fixture marker present in connector binary'
+                app_sha=hashlib.sha256(app).hexdigest()
     finally:subprocess.run(['docker','rm',cid],check=True,stdout=subprocess.DEVNULL)
     out['architectures'][arch]={'child_digest':child,'config_digest':config,'user':c['User'],'entrypoint':c['Entrypoint'],'first_party_sha256':h,'third_party_file_count':len(expected),'pulled_exact':True}
+    if app_sha is not None:out['architectures'][arch]['app_sha256']=app_sha;out['architectures'][arch]['app_elf_and_no_synthetic_markers']=True
     print('PASS',arch,'registry child/config digest, actual pull, numeric UID/GID, entrypoint, exact first-party and all third-party license files')
 pathlib.Path('candidate-evidence.json').write_text(json.dumps(out,indent=2,sort_keys=True)+'\n')

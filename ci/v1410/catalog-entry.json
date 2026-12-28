@@ -1,8 +1,8 @@
 {
   "id": "shelly-local",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "kind": "service",
-  "description": "Shelly local monitoring, scoped relay control and passive authorized i3/i4 input events (isolated candidate)",
+  "description": "Shelly local monitoring (including T220 external temperature), scoped relay control and passive authorized i3/i4 input events (isolated 1.0.4 candidate)",
   "image_id": "__IMAGE_ID__",
   "image_platform": "linux/amd64",
   "entrypoint": "/app",
@@ -25,7 +25,7 @@
     "service_plugin": {
       "name": "shelly-local",
       "service_type": 2,
-      "description": "Shelly local monitoring, scoped relay control and passive authorized i3/i4 input events (isolated candidate)",
+      "description": "Shelly local monitoring (including T220 external temperature), scoped relay control and passive authorized i3/i4 input events (isolated 1.0.4 candidate)",
       "config": {
         "sub_topic_prefix": "plugin/shelly-local/",
         "http_address": "{alias}:{http_port}"

@@ -1,0 +1,14 @@
+{
+  "status": "draft_only_not_submittable_until_verified_image_docs_signed_default_and_market_review",
+  "plugin_id": "shelly-local",
+  "version": "1.0.4",
+  "name": "Shelly 本地监测、授权开关控制、输入事件与外置温度",
+  "summary": "免费 P045 延续功率、电量、分相计量、计量组件真实监测和明确授权的单通道继电器/插座开关控制（默认关闭）。保留 T030 四款精确 i3/i4 输入状态及授权被动设备事件，Gen1 尽力观察、Gen2/3 认证通知；平台没有租户历史事件浏览 API/UI。新增 T220 三款确切 Gen2 EU Plus1/Plus1PM/Plus2PM 外置温度100–199独立遥测模式（默认关闭，需授权 Digest），有效负温/零及摄氏华氏均来源于设备，空值错误不伪造，85°C 复位歧义保守抑制。探头无控制、不配置 OEM webhook，原宿主控制和事件范围不变；计量组件、收费 Top AC 和未核权型号不扩。真实官方1.4.10 AMD64 source-only 合成测试通过；未验证新正式镜像、真机或原生模板移植。",
+  "category": "device",
+  "repository_url": "https://github.com/ThingsPanel/thingspanel-connector-shelly-local",
+  "documentation_url": null,
+  "image": null,
+  "architectures": ["amd64", "arm64"],
+  "license": "Apache-2.0",
+  "changelog": "1.0.4 候选免费增量：三款已核 Gen2 EU 宿主 Plus Add-on 外置温度，独立显式授权模式；负温/零值、摄氏/华氏一致性校验、错误空值及85°C歧义保守抑制。真实原版合成源候选18绑定/6有效现值历史/12无效不造值、解绑、跨租户拒绝、零上游变更尝试成功。三误发探头命令实际仍为关联 failed/device_ack_timeout，不宣称立即权限拒绝。原11监测、4开关命令和T030事件回归通过；无真实设备或正式1.0.4镜像/签名验收。设备模板原生portable服务关联另行处理。"
+}

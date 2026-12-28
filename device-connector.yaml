@@ -2,11 +2,11 @@ apiVersion: device-connector/v1alpha1
 kind: DeviceConnectorManifest
 metadata:
   name: shelly-local
-  displayName: "Shelly 本地监测、授权开关控制与输入事件（1.0.3 候选）"
+  displayName: "Shelly 本地监测、授权开关控制、输入事件与外置温度（1.0.4 候选）"
   connectorKey: shelly-local
-  version: "1.0.3"
+  version: "1.0.4"
 spec:
-  image: registry.example.com/thingspanel/shelly-local:1.0.3 # example only; replace with verified candidate/approved digest
+  image: registry.example.com/thingspanel/shelly-local:1.0.4 # example only; replace with verified candidate/approved digest
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/shelly-local/"
