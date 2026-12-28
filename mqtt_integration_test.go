@@ -21,7 +21,12 @@ import (
 // Optional local broker test. No production broker, containers, or platform used.
 // The broker accepts local anonymous connections; this checks the MQTT wire
 // payload and status only, not a ThingsPanel broker authorization policy.
-func TestLocalMQTTBroker(t *testing.T) {
+func TestLocalMQTTBroker(t *testing.T) { localMQTTProfile(t, "gen1pm", "relay:0", `"active_power":0`) }
+func TestT030LocalMQTTBroker(t *testing.T) {
+	localMQTTProfile(t, "plusi4", "input:0", `"input_state":0`)
+}
+func localMQTTProfile(t *testing.T, mode, component, expectedFragment string) {
+	t.Helper()
 	path, err := exec.LookPath("mosquitto")
 	if err != nil {
 		t.Skip("local mosquitto unavailable")
@@ -69,12 +74,16 @@ func TestLocalMQTTBroker(t *testing.T) {
 	if !st.WaitTimeout(3*time.Second) || st.Error() != nil {
 		t.Fatal("subscriber failed")
 	}
-	upstream := httptest.NewServer(&fixture.Device{Mode: "gen1pm"})
+	upstream := httptest.NewServer(&fixture.Device{Mode: mode})
 	defer upstream.Close()
 	h := newHandler(sdk.ConnectorInfo{MQTTBroker: broker})
 	defer h.clearBindings()
 	v := voucher(upstream.URL)
-	d := discover(t, h, v, "relay:0")
+	mac := fixture.MAC
+	if mode == "plusi4" {
+		mac = "aabbccddee02"
+	}
+	d := discoverMAC(t, h, v, mac, component)
 	cfg := bindingCfg(t, v, d)
 	if err = h.OnDeviceAdd(context.Background(), sdk.DeviceAddRequest{DeviceID: "local-device", AccessToken: "fake-device-token", DeviceConfig: cfg}); err != nil {
 		t.Fatal(err)
@@ -84,7 +93,7 @@ func TestLocalMQTTBroker(t *testing.T) {
 	for len(got) < 2 {
 		select {
 		case msg := <-received:
-			if strings.HasPrefix(msg, `devices/telemetry `) && strings.Contains(msg, `"active_power":0`) && strings.Contains(msg, `"observed_at"`) {
+			if strings.HasPrefix(msg, `devices/telemetry `) && strings.Contains(msg, expectedFragment) && strings.Contains(msg, `"observed_at"`) {
 				got["telemetry"] = true
 			}
 			if msg == "devices/status/local-device 1" {

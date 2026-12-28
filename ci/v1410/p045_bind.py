@@ -19,6 +19,10 @@ except FileNotFoundError: state={}
 def persist(task,values):
     state.setdefault(task,{}).update(values);save_private(statefile,state)
 profiles={
+  'gen1i3':(18091,'input:0',3,{'input_state':0}),
+  'plusi4':(18092,'input:1',4,{'input_state':1}),
+  'plusi4dc':(18093,'input:0',4,{'input_state':0}),
+  'i4g3':(18094,'input:3',4,{'input_state':1}),
   'gen1pm':(18081,'relay:0',1,{'output':1,'active_power':0,'energy_abs':1}),
   'gen1em':(18082,'emeter:0',2,{'active_power':-80,'energy_import':1.234,'energy_returned':.5,'voltage':231}),
   'switch':(18083,'switch:0',1,{'output':1,'active_power':0,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
@@ -28,7 +32,7 @@ profiles={
   'multi':(18088,'switch:3',4,{'output':1,'active_power':3,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
 }
 def unit(key):
-    if key=='output': return ''
+    if key in ('output','input_state'): return ''
     if key.endswith('active_power'): return 'W'
     if 'energy' in key: return 'kWh'
     if key.endswith('voltage'): return 'V'
@@ -47,7 +51,7 @@ for task,(port,component,count,expected) in profiles.items():
     discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
     records=discovered.get('list',[]) if isinstance(discovered,dict) else []
     assert len(records)==count,(task,'actual device discovery count mismatch')
-    expected_remote='aabbccddeeff/'+component
+    expected_remote={'gen1i3':'aabbccddee01','plusi4':'aabbccddee02','plusi4dc':'aabbccddee03','i4g3':'aabbccddee04'}.get(task,'aabbccddeeff')+'/'+component
     hits=[r for r in records if json.loads(r['protocol_config']).get('remote_id')==expected_remote]
     assert len(hits)==1 and len(set(r.get('device_number') for r in records))==count
     device=hits[0]
