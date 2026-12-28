@@ -3,6 +3,7 @@
 from lab_api import *
 from temperature_access_gates import persist_access, missing_access_denied, wrong_digest_denied
 from temperature_binding_gates import bind_exact_six
+from temperature_command_gates import deny_sensor_command
 import re, subprocess, math
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux'
 project=os.environ['TP819_PROJECT']
@@ -115,8 +116,12 @@ for task,(v,bound) in state.items():
         dev=bound[slot];assert current(dev)=={} and all(hist(dev,k)==[] for k in keys), 'invalid sample leaked'
         assert not online(dev), 'invalid sensor falsely online'
     print('PASS T220',task,'null error 85C unit and id mismatch no telemetry',flush=True)
-    refuse(lambda:api('POST','/api/v1/command/datas/pub',tenant,{'device_id':bound[100],'identify':'set_power','value':'{"value":true}','ack_timeout_seconds':30}))
-    print('PASS T220',task,'sensor command denied',flush=True)
+    try:
+        status,reason=deny_sensor_command(api,tenant,bound[100],lambda:{name:observer(name)['writes'] for name in profiles})
+    except (RuntimeError,TimeoutError,urllib.error.URLError,AssertionError,TypeError,KeyError,ValueError):
+        print('FAIL_GATE T220',task,'sensor command explicit denial',flush=True)
+        raise
+    print('PASS T220',task,'sensor command denied',status,reason,flush=True)
 # Other tenant exists from unchanged native control regression; create unique separate probe tenant.
 other={'email':'tp819-lab-t220-other@example.invalid','password':'Aa9!'+secrets.token_hex(9)}
 api('POST','/api/v1/user',admin,{**other,'name':'TP819 Lab T220 Other','phone_number':'2025550103','remark':'isolated authorization probe'})
