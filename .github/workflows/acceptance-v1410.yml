@@ -1,4 +1,4 @@
-name: P045 isolated ThingsPanel v1.4.10 acceptance
+name: T152 exact P045 isolated ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
 permissions:
@@ -21,8 +21,10 @@ jobs:
           # assigns the private broker mount to UID/GID 1883. Notification
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
+          export TP819_STOCK_REF="ghcr.io/thingspanel/thingspanel-connector-shelly-local@sha256:9fd0afb515e7216ca706e76a43d5b840e480f7dc334037bab02f8532cb578adf"
+          export TP819_STOCK_CONFIG="sha256:a0dd21d872dca3ff633227e9574eddec862bb1e3f69666dea0529016e5e10ca6"
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_STOCK_REF=$TP819_STOCK_REF" "TP819_STOCK_CONFIG=$TP819_STOCK_CONFIG" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
@@ -32,7 +34,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P045-v1410-${{ github.run_id }}-${{ github.run_attempt }}
+          name: T152-v1410-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14

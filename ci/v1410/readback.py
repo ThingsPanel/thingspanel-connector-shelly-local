@@ -4,7 +4,7 @@ from lab_api import *
 from math import isclose
 admin, tenant=init()
 state=read_private('p045-bound-ids.json')
-assert set(state)=={'gen1pm','gen1em','switch','pm1','em1','em','multi'}
+assert set(state)=={'phase1','phase2','phase3'}
 
 def equal_number(v,w):
     return not isinstance(v,bool) and isinstance(v,(float,int)) and isclose(v,w,rel_tol=0,abs_tol=1e-8)
