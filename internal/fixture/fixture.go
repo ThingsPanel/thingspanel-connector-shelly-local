@@ -52,6 +52,8 @@ func (d *Device) identity() (map[string]any, string, bool) {
 				model = "SHSW-1"
 			} else if d.Mode == "gen1em" {
 				model = "SHEM"
+			} else if d.Mode == "gen1threeem" {
+				model = "SHEM-3"
 			} else if d.Mode == "gen1multi" {
 				model = "SHSW-25"
 			}
@@ -83,6 +85,13 @@ func (d *Device) state() map[string]any {
 	case "gen1multi":
 		o["relays"] = []any{map[string]any{"ison": true}, map[string]any{"ison": false}}
 		o["meters"] = []any{meter(0, 60000), meter(-80, 120000)}
+	case "gen1threeem":
+		o["relays"] = []any{map[string]any{"ison": false}}
+		o["emeters"] = []any{
+			map[string]any{"power": -100, "total": 1200, "total_returned": 300, "is_valid": true, "voltage": 230, "current": 1.25, "pf": .8},
+			map[string]any{"power": 0, "total": 0, "total_returned": 0, "is_valid": true, "voltage": 0, "current": 0, "pf": 0},
+			map[string]any{"power": 200, "total": 2300, "total_returned": 20, "is_valid": true, "voltage": 231, "current": 2.5, "pf": .9},
+		}
 	case "gen1em":
 		o["relays"] = []any{map[string]any{"ison": false}}
 		o["emeters"] = []any{map[string]any{"power": -80, "total": 1234, "total_returned": 500, "is_valid": true, "voltage": 231}}

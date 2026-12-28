@@ -18,35 +18,41 @@ try: state=read_private(statefile)
 except FileNotFoundError: state={}
 def persist(task,values):
     state.setdefault(task,{}).update(values);save_private(statefile,state)
-profiles={
-  'gen1pm':(18081,'relay:0',1,{'output':1,'active_power':0,'energy_abs':1}),
-  'gen1em':(18082,'emeter:0',2,{'active_power':-80,'energy_import':1.234,'energy_returned':.5,'voltage':231}),
-  'switch':(18083,'switch:0',1,{'output':1,'active_power':0,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
-  'pm1':(18084,'pm1:0',1,{'active_power':-50,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
-  'em1':(18085,'em1:0',1,{'active_power':-320,'energy_import':1.25,'energy_returned':.35,'voltage':235}),
-  'em':(18086,'em:0',1,{'active_power':80,'a_active_power':-120,'b_active_power':100,'c_active_power':100,'a_energy_import':1,'a_energy_returned':2,'b_energy_import':3,'b_energy_returned':4,'c_energy_import':5,'c_energy_returned':6}),
-  'multi':(18088,'switch:3',4,{'output':1,'active_power':3,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
-}
-def unit(key):
-    if key=='output': return ''
-    if key.endswith('active_power'): return 'W'
-    if 'energy' in key: return 'kWh'
-    if key.endswith('voltage'): return 'V'
-    if key.endswith('current'): return 'A'
-    raise AssertionError('unknown model field')
+doc=json.loads((root/'T152-shelly-3em.json').read_text())
+assert doc['task_id']=='T152' and len(doc['profiles'])==3
+expected_rows=[
+    dict(active_power=-100,energy_import=1.2,energy_returned=.3,voltage=230,current=1.25,power_factor=.8),
+    dict(active_power=0,energy_import=0,energy_returned=0,voltage=0,current=0,power_factor=0),
+    dict(active_power=200,energy_import=2.3,energy_returned=.02,voltage=231,current=2.5,power_factor=.9),
+]
+profiles={}
+units={}
+for i,p in enumerate(doc['profiles']):
+    assert p['logical_component']==f'emeter:{i}'
+    fields=p['model_draft']['fields']
+    assert set(f['identifier'] for f in fields)==set(expected_rows[i])
+    for f in fields:
+        assert f['kind']=='TELEMETRY' and f['valueType']['kind']=='NUMBER'
+        assert f['access']=={'read':True,'write':False,'observe':True}
+        units[f['identifier']]=f['unit']
+    profiles[f'phase{i+1}']=(18091,p['logical_component'],4,expected_rows[i])
+def unit(key):return units[key]
 for task,(port,component,count,expected) in profiles.items():
     profile_name=task
     cfg={'base_url':f'http://172.31.219.240:{port}','username':'admin','password':'lab-shelly-password','interval_seconds':10,'timeout_seconds':8}
     voucher=json.dumps(cfg,separators=(',',':'))
     persist(task,{'voucher':voucher})  # private runner-only state; never logged/uploaded
     current=state.get(task,{})
-    if not current.get('access_id'):
+    if not current.get('access_id') and task!='phase1':
+        persist(task,{'access_id':state['phase1']['access_id']})
+    elif not current.get('access_id'):
         a=api('POST','/api/v1/service/access',tenant,{'name':'TP819-LAB-'+task,'service_plugin_id':plugin_id,'voucher':voucher},headers={'Idempotency-Key':'tp819-lab-p045-'+task+'-access'})
         persist(task,{'access_id':a['id']});print(task,'Created tenant service access',a['id'])
     current=state[task]
     discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
     records=discovered.get('list',[]) if isinstance(discovered,dict) else []
     assert len(records)==count,(task,'actual device discovery count mismatch')
+    assert set(json.loads(r['protocol_config'])['remote_id'] for r in records)=={'aabbccddeeff/relay:0',*[f'aabbccddeeff/emeter:{i}' for i in range(3)]}
     expected_remote='aabbccddeeff/'+component
     hits=[r for r in records if json.loads(r['protocol_config']).get('remote_id')==expected_remote]
     assert len(hits)==1 and len(set(r.get('device_number') for r in records))==count
