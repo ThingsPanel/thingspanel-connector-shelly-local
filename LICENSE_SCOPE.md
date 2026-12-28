@@ -9,3 +9,6 @@ The project rights holder also grants Apache-2.0 for the new original ThingsPane
 
 ## T030 free input-only extension
 T030 free input-state and passive actual device event observation extension (this candidate branch) is first-party Apache-2.0; original third-party and reference scopes remain unchanged. No vendor product firmware or code included; no synthetic trigger/relay/write, paid Top AC, unverified i4 DC Gen3, vendor access rights or hardware acceptance included.
+
+## T220 free external temperature extension (private candidate)
+The original ThingsPanel-owned T220 free temperature telemetry implementation, synthetic tests and documentation are Apache-2.0 under the project owner's free-task grant. This extends only that first-party code, not third-party or OEM documentation/firmware or excluded paid/unsupported components; it does not imply device access rights, actual hardware or market acceptance. No temperature configuration, write, trigger or webhook feature is licensed or shipped by this increment.

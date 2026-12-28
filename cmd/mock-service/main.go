@@ -14,7 +14,7 @@ func main() {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	modes := []string{"gen1pm", "gen1em", "switch", "pm1", "em1", "em", "gen1relay", "multi", "gen1multi", "switchbare", "gen1i3", "plusi4", "plusi4dc", "i4g3"}
+	modes := []string{"gen1pm", "gen1em", "switch", "pm1", "em1", "em", "gen1relay", "multi", "gen1multi", "switchbare", "gen1i3", "plusi4", "plusi4dc", "i4g3", "temperature-addon"}
 	for i, m := range modes {
 		addr := fmt.Sprintf("%s:%d", host, 18081+i)
 		go func() {

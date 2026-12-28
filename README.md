@@ -1,8 +1,8 @@
-# ThingsPanel Shelly 本地组件监测、授权开关控制与输入事件（1.0.3 候选）
+# ThingsPanel Shelly 本地组件监测、授权开关控制与输入事件（1.0.3 正式基线 + T220 私有扩展候选）
 
-TP-819-v2 P045 免费插件，官方 Connector Kit service-go / SDK v1.1.0。Gen1 通过 `GET /shelly` 和 `GET /status`，Gen2+ 通过 `GET /shelly` 和 `GET /rpc/Shelly.GetStatus`，根据设备 MAC 与组件区分逻辑设备。支持多继电器、PM、EM/EM1 读数与三相电表监测；正式 1.0.2 已支持明确授权的继电器/插座开启与关闭。1.0.3 候选在不改变既有控制范围的前提下增加四款确切 i3/i4 型号的输入监测及显式授权被动事件。**控制默认关闭，计量专用组件无写入。收费候选 Shelly Top AC 及未识别产品拒绝接入**；不读取或复制 Top AC 专用实现，不修改设备 MQTT 配置。
+TP-819-v2 P045 免费插件，官方 Connector Kit service-go / SDK v1.1.0。Gen1 通过 `GET /shelly` 和 `GET /status`，Gen2+ 通过 `GET /shelly` 和 `GET /rpc/Shelly.GetStatus`，根据设备 MAC 与组件区分逻辑设备。支持多继电器、PM、EM/EM1 读数与三相电表监测；正式 1.0.2 已支持明确授权的继电器/插座开启与关闭。正式 1.0.3 在不改变既有控制范围的前提下增加四款确切 i3/i4 型号的输入监测及显式授权被动事件。**控制默认关闭，计量专用组件无写入。收费候选 Shelly Top AC 及未识别产品拒绝接入**；不读取或复制 Top AC 专用实现，不修改设备 MQTT 配置。
 
-当前正式资源中心版本为 1.0.2（已批准且保有原封面与签名安装目录）；1.0.3 是单独的未发布增量候选。原 1.0.2 七类监测与 Gen1 PM/Gen2 Switch 真实原生命令及独立状态回读已验收。新事件候选精确源 `90de02ff89e580c6648ce3404c20971133951643` 在 [官方 ThingsPanel 1.4.10 原版 Linux AMD64 合成设备全链路验收](https://github.com/ThingsPanel/thingspanel-connector-shelly-local/actions/runs/52319221521)（attempt 1）中通过 11 类监测发现/绑定/当前/历史/在线/解绑、原四条开/关命令及拒绝门、新输入状态和原生设备事件持久化/去重/跨租户/撤销/零写入。该次安装以本地合成镜像和候选目录标记 1.0.2 运行；1.0.3 独立确切双架构镜像和最终安装包必须另经原版平台验收。事件持久化是隔离数据库只读验证，**stock 1.4.10 没有租户设备历史事件查询 API/UI；不声称可浏览历史事件**。真机和正式 1.0.3 尚未验收或发布。
+当前正式资源中心版本为 1.0.3，签名默认目录 v108/catalog 1.6.4；[原版 ThingsPanel 1.4.10 Linux AMD64 默认目录验收](https://github.com/ThingsPanel/thingspanel-installer/actions/runs/52336128481) 全部 11 类监测、4 条原生开关命令及独立状态回读、被动输入事件持久化/去重/授权/撤销、零输入写入通过。该正式版本仍不含 T220。此工作树仅新增未发布 T220 温度外置探头候选；本地合成测试不代表原版平台或真机验收。**stock 1.4.10 没有租户设备历史事件查询 API/UI；不声称可浏览历史事件。**
 
 ## 使用及网络边界
 
@@ -18,12 +18,16 @@ TP-819-v2 P045 免费插件，官方 Connector Kit service-go / SDK v1.1.0。Gen
 
 Gen1 候选 SHSW-1、SHSW-PM、SHSW-25、SHPLG-S、SHPLG-1、SHPLG2-1、SHEM、SHEM-3。Gen2+ 候选 Plus/Pro 1、1PM、2/2PM、3、4PM、1 Mini、1PM Mini、PM Mini、Plug S/M、Pro EM/3EM 对应 API；Gen3 候选相关 1/1PM/2PM/mini/EM/3EM/Plug ID。允许列表在 poll.go `gen2Names`；具体 firmware/model ID 仍待现场核实。Gen1 relay mode（不是 roller）；Gen2 switch/pm1/em1/em（不是 cover 等其他 profile）。
 
-## 输入状态及被动设备事件（新增候选，默认关闭事件）
+## 输入状态及被动设备事件（1.0.3，默认关闭事件）
 
 - 精确支持 i3 SHIX3-1（三通道）、Plus i4 SNSN-0024X、Plus i4 DC SNSN-0D24X、i4 Gen3 S3SN-0024X（各四通道），不包括未核实 i4 DC Gen3。输入设备没有自身继电器，无 `set_power`、Input.Trigger 或 SetConfig。
 - i3 支持 `input_state`（0/1）、有效 `input_event_count`；OEM 活跃事件码只有 5 秒寿命，轮询间隔 ≥10 秒，事件尽力观察，不保证每次发生或重建丢失事件。Gen2/3 支持 `input_enabled`、`input_mode_button`；启用 switch 的有效布尔状态映射为 `input_state`，button null 或禁用 null 不造状态。旧状态样本须结合时间和当前模式判断。
 - 只在物主明确授权的单个设备绑定 `protocol_config.input_events_enabled=true` 后处理被动事件，默认不发事件。Gen2/3 在已认证设备上通过被动 RPC WebSocket 观察真实通知；固定来源/通道/类型/时间、去重、限流、断连/撤销失效，不主动触发设备。设备报告不等于可证明的物理按键，网络或源设备可能漏报。
 - [T030 详细配置、事件模型字段、验收证据和平台历史查询缺口](docs/T030-input-readonly.md)。新模板正式交付仅资源中心，不另建模板仓库。
+
+## T220 外置温度（私有扩展候选，不在正式 1.0.3 内）
+
+独立接入点明确启用 `temperature_addon: true`，按已配置授权 Digest 身份及 MAC 验证，支持已核实的 Plus 1 SNSW-001X16EU、Plus 1PM SNSW-001P16EU、Plus 2PM SNSW-002P16EU，Gen2 EU；每个 `temperature:100–199` 是 MAC+逻辑组件槽位，而非物理探头序号。只采真实 `temperature_c`/`temperature_f`，保留正负零、空值和错误不产生读数、单位须一致；85°C 与 DS18B20 复位歧义保守抑制（包括真实 85°C）。不控制探头或宿主，不允许混合 `control_enabled` 或 `input_events_enabled`；不配置厂商 webhook、阈值、偏移、配对或扫描。OEM另有温度 webhook 通知，本候选不声称支持。宿主原有独立受权开关和输入事件模式不变。详见 [T220 范围与候选验收](docs/T220-temperature-addon.md)。
 
 ## 控制使用条件（默认关闭）
 
@@ -68,6 +72,6 @@ curl -fsS --get http://127.0.0.1:19001/api/v1/plugin/device/list \
  --data-urlencode "page=1" --data-urlencode "page_size=100"
 ```
 
-模拟端口 18091 i3、18092 Plus i4、18093 Plus i4 DC、18094 i4 Gen3；原端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。正式平台安装需官方签名 catalog、实际镜像摘要与平台签发 runtime 身份和 broker 凭据；示例安装文件含不可发布占位值，必须换成核验过的镜像及明确运营方 CIDR。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
+模拟端口 18091 i3、18092 Plus i4、18093 Plus i4 DC、18094 i4 Gen3、18095 私有 T220 温度合成候选；原端口 18081 Gen1 PM，18082 Gen1 EM，18083 Gen2 switch，18084 PM1，18085 EM1，18086 EM3，18087 Gen1 non-meter relay，18088 4PM，18089 Gen1 two relay，18090 Gen2 nonmeter。模拟密码是明确测试值，不能用于真实设备。正式平台安装需官方签名 catalog、实际镜像摘要与平台签发 runtime 身份和 broker 凭据；示例安装文件含不可发布占位值，必须换成核验过的镜像及明确运营方 CIDR。详见 [验收记录](docs/acceptance.md) 和 [接口与来源](docs/source-dedup.md)。
 
 许可证：继承 P001 Apache-2.0 部分如实保留范围/修改说明；P045 原免费监测、免费受限控制和 T030 免费输入/被动事件第一方代码、测试、说明已获 Apache-2.0 增量授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 权利人 grant 与原文来自官方 PR #1，准确版本及第三方 notices 随仓提供；第三方许可证不变，收费和冻结内容不在此授权。
