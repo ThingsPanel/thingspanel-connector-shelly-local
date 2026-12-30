@@ -35,6 +35,7 @@ Gen1 对应型号 SHSW-1、SHSW-PM、SHSW-25、SHPLG-S、SHPLG-1、SHPLG2-1、SH
 
 - 首先完成授权设备发现/绑定、确认监测当前值正常。对已确认开关控制能力且现场授权的单个继电器/插座组件，在该设备的协议配置开启 `control_enabled`，不是接入点全局开关。控制需显式固定设备 IP、已启用的设备认证和运营方明确 CIDR，且设备/负载用途允许远程断接电；没有设备认证或关闭 opt-in 时继续监测。
 - Gen1 控制仅 `SHSW-1`、`SHSW-PM`、`SHSW-25`、`SHPLG-S` 的继电器模式；Gen2+ 控制仅为代码 `gen2SwitchChannels` 明列的 Plus/Pro/Plug/Mini switch 通道，包括明确列出的相关 Gen3 Mini/Plug 型号，不开放 Gen4。具体固件/现场兼容需真机核实。PM1/EM1/EM/3EM 计量专用组件只有监测，禁止按电表数据模拟开关；收费 Top AC、卷帘/cover、任意 RPC、全通道、定时、toggle、计数清零、配置变更、充电器专有控制不支持。
+- **Shelly Pro 4PM（Gen2，SPSW-004PE16EU）** 按 `switch:0` 至 `switch:3` 分别发现、监测和绑定；只对明确授权的单个开关通道启用控制，不会同时授权或切换其余通道。已在 1.0.4 原镜像的原版 ThingsPanel 1.4.10 合成设备专项中验证第 4 通道开/关及同设备第 1 通道拒绝、其余通道不变；实际固件、接线和负载需现场核对。[专项技术记录](docs/acceptance.md#pro-4pm-专项验收2026-12-31)。
 - 在设备物模型增加独立命令 `set_power`，参数 `value` 为 Boolean（true 开、false 关）；真实 ThingsPanel 平台命令按已绑定实际 device_number 的精确 MQTT 主题授权传输。不得通过公共未认证 HTTP command callback、通配设备或在命令里指定上游地址/通道/密码。SDK 可选 HTTP command callback 不实现，保持 HTTP 501。
 - 每条命令执行前重新验证已启用、激活的租户/设备凭据、独立实际编号、MAC、组件和权限；订阅必须收到精确主题的 QoS1 SUBACK 授权。发起明确 on/off 单通道请求，先检查厂商 ACK，再重新确认身份并独立采集状态；仅一致才回 ThingsPanel 成功。超时、故障、异常或不一致不重试写入或返回虚假成功；平台可能显示失败或未知状态，现场核实后再操作。解绑或关闭 opt-in 自动取消后续控制，遥测正常独立轮询。命令回执不替代实际测量。
 - 现场核对具体固件、设备状态、界面展示和非关键负载，确保型号与命令支持范围一致。
