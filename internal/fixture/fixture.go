@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 const Password = "lab-shelly-password"
 const MAC = "aabbccddeeff"
+const Pro4PMMAC = "aabbccddee40"
 const Nonce = "fixtureNonce0123"
 
 type Device struct {
@@ -32,13 +34,15 @@ type Device struct {
 	Fault                    atomic.Int64
 	Requests                 atomic.Int64
 	// Explicitly enabled only in the disposable CI synthetic device.
-	ControlLab    bool
-	OutputOff     atomic.Bool
-	Writes        atomic.Int64
-	InputCount    atomic.Int64
-	InputCode     atomic.Value
-	ButtonMode    atomic.Bool
-	DisabledInput atomic.Bool
+	ControlLab     bool
+	OutputOff      atomic.Bool
+	Writes         atomic.Int64
+	MultiOutputOff [4]atomic.Bool
+	MultiWrites    [4]atomic.Int64
+	InputCount     atomic.Int64
+	InputCode      atomic.Value
+	ButtonMode     atomic.Bool
+	DisabledInput  atomic.Bool
 }
 
 func hash(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
@@ -101,6 +105,14 @@ func (d *Device) identity() (map[string]any, string, bool) {
 			model = map[string]string{"shellyplus1": "SNSW-001X16EU", "shellyplus1pm": "SNSW-001P16EU", "shellyplus2pm": "SNSW-002P16EU"}[prefix]
 		}
 		return map[string]any{"mac": strings.ToUpper(mac), "id": id, "model": model, "gen": 2, "auth_en": true, "auth_domain": id}, id, false
+	}
+	if d.Mode == "multi" {
+		mac := MAC
+		if d.ControlLab {
+			mac = Pro4PMMAC
+		}
+		id := prefix + "-" + mac
+		return map[string]any{"mac": strings.ToUpper(mac), "id": id, "model": "SPSW-004PE16EU", "gen": 2, "auth_en": true}, id, false
 	}
 	id := prefix + "-" + MAC
 	return map[string]any{"mac": strings.ToUpper(MAC), "id": id, "model": "fixture-" + prefix, "gen": 2, "auth_en": true}, id, false
@@ -173,9 +185,7 @@ func (d *Device) state() map[string]any {
 	case "multi":
 		for i := 0; i < 4; i++ {
 			o[fmt.Sprintf("switch:%d", i)] = sw(i, float64(i))
-			if i == 3 {
-				o["switch:3"].(map[string]any)["output"] = !d.OutputOff.Load()
-			}
+			o[fmt.Sprintf("switch:%d", i)].(map[string]any)["output"] = !d.MultiOutputOff[i].Load()
 		}
 	case "pm1":
 		m := sw(0, -50)
@@ -213,12 +223,25 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	info, realm, gen1 := d.identity()
 	w.Header().Set("Content-Type", "application/json")
 	// Synthetic-only independent observer. No mutation; simulator has no host port.
+	if d.ControlLab && d.Mode == "multi" && r.URL.Path == "/__lab/pro4pm-observation" && r.URL.RawQuery == "" {
+		channels := make(map[string]any, 4)
+		for i := 0; i < 4; i++ {
+			channels[fmt.Sprint(i)] = map[string]any{"output": !d.MultiOutputOff[i].Load(), "writes": d.MultiWrites[i].Load()}
+		}
+		_ = json.NewEncoder(w).Encode(channels)
+		return
+	}
 	if d.ControlLab && r.URL.Path == "/__lab/control-observation" && r.URL.RawQuery == "" {
+		if d.Mode == "multi" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"output": !d.MultiOutputOff[3].Load(), "writes": d.MultiWrites[3].Load()})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"output": !d.OutputOff.Load(), "writes": d.Writes.Load()})
 		return
 	}
 	if d.ControlLab && ((gen1 && r.URL.Path == "/relay/0") || (!gen1 && r.URL.Path == "/rpc/Switch.Set")) {
 		want := false
+		id := 0
 		if gen1 {
 			u, p, ok := r.BasicAuth()
 			if !ok || u != "admin" || p != Password {
@@ -237,9 +260,15 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(401)
 				return
 			}
-			id := 0
 			if d.Mode == "multi" {
-				id = 3
+				// All four synthetic channels accept legitimate writes so a wrong
+				// channel is observable, not merely rejected by the fixture.
+				n, err := strconv.Atoi(r.URL.Query().Get("id"))
+				if err != nil || n < 0 || n >= 4 {
+					w.WriteHeader(400)
+					return
+				}
+				id = n
 			}
 			if r.URL.RawQuery != fmt.Sprintf("id=%d&on=true", id) && r.URL.RawQuery != fmt.Sprintf("id=%d&on=false", id) {
 				w.WriteHeader(400)
@@ -247,8 +276,14 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			want = r.URL.Query().Get("on") == "true"
 		}
-		old := !d.OutputOff.Swap(!want)
-		d.Writes.Add(1)
+		var old bool
+		if d.Mode == "multi" {
+			old = !d.MultiOutputOff[id].Swap(!want)
+			d.MultiWrites[id].Add(1)
+		} else {
+			old = !d.OutputOff.Swap(!want)
+			d.Writes.Add(1)
+		}
 		if gen1 {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ison": want})
 		} else {

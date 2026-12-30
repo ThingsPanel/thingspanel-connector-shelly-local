@@ -12,8 +12,8 @@ if not plugin_id:raise RuntimeError('No installed service-plugin ID')
 form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin_id})
 assert 'base_url' in json.dumps(form) and 'password' in json.dumps(form), 'actual platform voucher form missing required fields'
 print('Platform service plugin registry & voucher form OK')
-control_profiles={'gen1pm','switch'}
-command_profiles=control_profiles|{'multi'}
+control_profiles={'gen1pm','switch','multi'}
+command_profiles=control_profiles|{'multi0'}
 input_profiles={'gen1i3','plusi4','plusi4dc','i4g3'}
 root=pathlib.Path(__file__).resolve().parent
 statefile='p045-bound-ids.json'
@@ -33,6 +33,7 @@ profiles={
   'em1':(18085,'em1:0',1,{'active_power':-320,'energy_import':1.25,'energy_returned':.35,'voltage':235}),
   'em':(18086,'em:0',1,{'active_power':80,'a_active_power':-120,'b_active_power':100,'c_active_power':100,'a_energy_import':1,'a_energy_returned':2,'b_energy_import':3,'b_energy_returned':4,'c_energy_import':5,'c_energy_returned':6}),
   'multi':(18088,'switch:3',4,{'output':1,'active_power':3,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
+  'multi0':(18088,'switch:0',4,{'output':1,'active_power':0,'energy_abs':1,'energy_returned':.25,'voltage':230,'current':1.2}),
 }
 def unit(key):
     if key in ('output','input_state','input_event_count','input_enabled','input_mode_button'): return ''
@@ -47,14 +48,19 @@ for task,(port,component,count,expected) in profiles.items():
     voucher=json.dumps(cfg,separators=(',',':'))
     persist(task,{'voucher':voucher})  # private runner-only state; never logged/uploaded
     current=state.get(task,{})
-    if not current.get('access_id'):
+    if task=='multi0':
+        # The two devices are distinct components of the exact same authorized
+        # physical fixture and service access, not artificial separate origin.
+        assert state['multi']['voucher']==voucher and state['multi']['access_id']
+        persist(task,{'access_id':state['multi']['access_id']})
+    elif not current.get('access_id'):
         a=api('POST','/api/v1/service/access',tenant,{'name':'TP819-LAB-'+task,'service_plugin_id':plugin_id,'voucher':voucher},headers={'Idempotency-Key':'tp819-lab-p045-'+task+'-access'})
         persist(task,{'access_id':a['id']});print(task,'Created tenant service access',a['id'])
     current=state[task]
     discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
     records=discovered.get('list',[]) if isinstance(discovered,dict) else []
     assert len(records)==count,(task,'actual device discovery count mismatch')
-    expected_remote={'gen1i3':'aabbccddee01','plusi4':'aabbccddee02','plusi4dc':'aabbccddee03','i4g3':'aabbccddee04'}.get(task,'aabbccddeeff')+'/'+component
+    expected_remote={'gen1i3':'aabbccddee01','plusi4':'aabbccddee02','plusi4dc':'aabbccddee03','i4g3':'aabbccddee04','multi':'aabbccddee40','multi0':'aabbccddee40'}.get(task,'aabbccddeeff')+'/'+component
     hits=[r for r in records if json.loads(r['protocol_config']).get('remote_id')==expected_remote]
     assert len(hits)==1 and len(set(r.get('device_number') for r in records))==count
     device=hits[0]
@@ -112,4 +118,8 @@ for task,(port,component,count,expected) in profiles.items():
         assert detail.get('device_number')!=device['device_number'], 'must use actual platform number distinct from discovery'
         assert detail.get('device_number') and json.loads(detail['protocol_config'])==binding_protocol
         persist(task,{'device_id':d['id'],'device_number':device['device_number'],'actual_device_number':detail['device_number'],'protocol':binding_protocol,'expected':expected});print(task,'Actual platform bound device',d['id'])
+assert state['multi']['access_id']==state['multi0']['access_id']
+assert state['multi']['actual_device_number']!=state['multi0']['actual_device_number']
+assert state['multi']['protocol']['remote_id']=='aabbccddee40/switch:3'
+assert state['multi0']['protocol']['remote_id']=='aabbccddee40/switch:0'
 print('BIND COMPLETE')

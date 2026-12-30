@@ -179,7 +179,7 @@ python3 "$CI/readback.py" --baseline-only > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|plusi4dc|i4g3) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|multi0|gen1i3|plusi4|plusi4dc|i4g3) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-baseline'
 STAGE=actual-native-command-control
@@ -188,9 +188,9 @@ python3 "$CI/control_readback.py" > "$BASE/private/control.log" 2>&1
 control_rc=$?
 set -e
 # Exact fixed evidence lines only, not command payloads, tokens, or private API logs.
-grep -E '^PASS (gen1pm|switch) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed|fenced|unknown)( reason=(device_ack_timeout|dispatch_authorization_rejected|expired_before_dispatch|route_changed|config_changed|ancestry_changed|broker_publication_unknown|other))?)?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
+grep -E '^PASS (gen1pm|switch|multi) (off|on) native command receipt independent synthetic status and fresh platform current/history$|^PASS (wrong opted-out binding|cross-tenant native API denies foreign binding|revoked per-device authorization) denied without any synthetic mutation$|^PASS cross-tenant native API denies foreign binding without any synthetic mutation$|^PASS Pro4PM same-device channel0 denied and channels0-2 unchanged$|^PASS actual native synthetic command-control acceptance gates$|^FAIL_GATE (gen1pm|switch|multi|multi0) (initial current|terminal command result( (device_reported_success|device_reported_failure|expired|failed|fenced|unknown)( reason=(device_ack_timeout|dispatch_authorization_rejected|expired_before_dispatch|route_changed|config_changed|ancestry_changed|broker_publication_unknown|other))?)?|fresh current (on|off)|fresh history (on|off))$' "$BASE/private/control.log" >> "$E" || true
 if ((control_rc)); then
-  grep -E '^DIAG (gen1pm|switch|multi) synthetic writes=[0-9]{1,5} output=(on|off)$' "$BASE/private/control.log" >> "$E" || true
+  grep -E '^DIAG (gen1pm|switch|multi|multi0) synthetic writes=[0-9]{1,5} output=(on|off)$' "$BASE/private/control.log" >> "$E" || true
   # Only predefined fixed markers and counts, never raw container logs or identifying fields.
   python3 "$CI/control_evidence.py" >> "$E" 2>/dev/null || true
   exit "$control_rc"
@@ -215,10 +215,10 @@ set +e
 python3 "$CI/readback.py" --unbind-only > "$BASE/private/unbind.log" 2>&1
 unbind_rc=$?
 set -e
-grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|gen1i3|plusi4|plusi4dc|i4g3) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (gen1pm|gen1em|switch|pm1|em1|em|multi|multi0|gen1i3|plusi4|plusi4dc|i4g3) unbound device discovery$' "$BASE/private/unbind.log" >> "$E" || true
 if ((unbind_rc)); then exit "$unbind_rc"; fi
 note 'PASS actual-readback-unbind'
-note 'PASS eleven fixture profiles (seven base + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
+note 'PASS twelve fixture bindings (eight base including two Pro4PM channels + four T030 representative model fixtures): real tenant discovery and device binding, current & history data, online status, unbind verified'
 STAGE=actual-t220-temperature
 set +e
 python3 "$CI/temperature_readback.py" > "$BASE/private/temperature.log" 2>&1

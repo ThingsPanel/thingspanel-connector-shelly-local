@@ -5,7 +5,7 @@ from math import isclose
 import sys
 admin, tenant=init()
 state=read_private('p045-bound-ids.json')
-assert set(state)=={'gen1pm','gen1em','switch','pm1','em1','em','multi','gen1i3','plusi4','plusi4dc','i4g3'}
+assert set(state)=={'gen1pm','gen1em','switch','pm1','em1','em','multi','multi0','gen1i3','plusi4','plusi4dc','i4g3'}
 
 def equal_number(v,w):
     return v is w if isinstance(w,bool) else (not isinstance(v,bool) and isinstance(v,(float,int)) and isclose(v,w,rel_tol=0,abs_tol=1e-8))
